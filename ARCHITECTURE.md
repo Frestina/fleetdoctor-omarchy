@@ -14,6 +14,34 @@ setting. It changes nothing: a fix, a diff and the config each open a
 terminal running `fleetdoctor`. It never runs `fleetdoctor news` and marks
 nothing shown; news and notifications stay the notification timer's.
 
+## Rules
+
+These follow from Fleet doctor's spec and hold for every change here.
+
+- Fleet doctor decides, the widget displays. `FleetDoctor.qml` only shows
+  what `fleetdoctor --json` says, as `FleetDoctorView.js` sorts it; the
+  rules live in the view, not in the QML.
+- Rule 1, never quiet without knowing: quiet only when the exit code is 0
+  and the JSON agrees. Every other state is its own, never clean.
+- Rule 2, the widget changes nothing: its only process is
+  `fleetdoctor --json`. Fix, diff and edit open a terminal running
+  `fleetdoctor`, with ids POSIX single-quoted. It never runs
+  `fleetdoctor news` and marks nothing shown. Stopping an ask stops what
+  it started too, within the limits under Stopping an ask.
+- Rule 3, pacing: at most one ask per 30 seconds and none while one runs,
+  over every monitor; by itself every `refreshSec` (600 to 3600). Nothing
+  asks before the bar has handed over the settings.
+- The widget reads none of Fleet doctor's files and talks to no network
+  and no ssh of its own. What the JSON lacks is a Fleet doctor ticket (For
+  Fleet doctor, below), never a workaround here.
+- Far-side text is text: through `plain()` and `Text.PlainText`, never
+  rich text.
+- Every state has a fixture in `demo/fixtures/states.json`, made by
+  `demo/make-fixtures` from the real `fleetdoctor` in its fake fleet, never
+  from a real fleet's output, and a test.
+- Settings belong to the bar entry; removing the widget leaves the user's
+  data and the rest of the desktop's configuration as they were.
+
 ## Design
 
 - ID `io.github.frestina.fleetdoctor`, one kind: `bar-widget`, entry point
@@ -25,7 +53,7 @@ nothing shown; news and notifications stay the notification timer's.
 - Durable state: the bar entry's two settings in `shell.json`, owned by the
   user. The widget keeps no files; removing it leaves nothing behind.
 - External commands: `fleetdoctor` (the setting, else
-  `~/.local/bin/fleetdoctor`) and Omarchy's
+  `~/.local/bin/fleetdoctor`), run under coreutils `timeout`, and Omarchy's
   `omarchy-launch-floating-terminal-with-presentation`, which runs
   `xdg-terminal-exec`. No credentials, no network endpoint of its own; on a
   viewer, `fleetdoctor` makes the ssh call.
@@ -45,7 +73,8 @@ nothing shown; news and notifications stay the notification timer's.
   stderr's first line; 0 or 1 with JSON that does not parse, or is not
   schema 1, is an answer that does not read. `shapeProblem()` checks only
   what the widget relies on, since schema 1 may grow fields. A call stopped
-  at `ASK_LIMIT` (120 seconds) is an error too.
+  at `ASK_LIMIT` (120 seconds) is an error too: stopped by the widget, or
+  exit 124, `timeout`'s own stop.
 - Rule 1: `clean` only when the exit code is 0 and the JSON agrees: no
   finding `open` or `failed`, no unknown, every machine `clean` with no
   error (one "not checked yet" is `unknown`), at least one machine, and
@@ -74,11 +103,13 @@ nothing shown; news and notifications stay the notification timer's.
   not `\p{Cf}`, so QML's engine needs no property escapes; a test checks
   the list against node's.
 - Commands: `askArgv()` is the widget's only process, `fleetdoctor --json`
-  as an argv list. `fixLine()`, `diffLine()`, `reportLine()` and
+  as an argv list, under `timeout -k 5 120` (see Stopping an ask). `fixLine()`, `diffLine()`, `reportLine()` and
   `editLine()` are shell lines for the terminal, each argument POSIX
   single-quoted (`quote()`): ids hold `~`, spaces, quotes and far-side
   names. `FIND` falls back to `~/.local/bin/fleetdoctor` for the default
   setting when the shell's PATH lacks it.
+- `warnColor()` reads the theme's `colors.toml` for the warning colour:
+  `orange`, else `yellow`, else `color3`, or `""` for the accent.
 - `when()` formats times in this machine's zone; tests run in UTC. It loads
   in QML (`import "FleetDoctorView.js" as View`) and in node
   (`module.exports` when `module` exists).
@@ -107,13 +138,39 @@ machine unreachable.
   one does not count (`completed`). Before this, a widget pointed at the
   demo asked the real `fleetdoctor` once at load; see Lessons.
 
+## Stopping an ask
+
+Quickshell's `Process` stops a command with `running = false`, which is
+`QProcess::terminate()`: TERM to the direct child only, in the shell's own
+process group (checked in Quickshell 0.3.2, revision 2b4501a,
+`src/io/process.cpp`). On a viewer, `fleetdoctor --json` starts an ssh to
+the main machine, which TERM to `fleetdoctor` alone could leave running,
+holding a connection under the main machine's ssh limit.
+
+So the ask runs under coreutils `timeout`, which makes its own process
+group. At 120 seconds, or when the widget stops it, the whole group gets
+TERM, and KILL 5 seconds later if `fleetdoctor` is still running. The
+widget's own watchdog is the backstop, at 130 seconds. `tests/ask.test.mjs`
+runs `askArgv()` against a fake that starts a child and hangs
+(`tests/hang-fleetdoctor`), and checks that nothing is left after either
+stop, and that without `timeout` the child would be.
+
+What this does not reach: a process that leaves the group (`setsid`, as
+an ssh `ControlPersist` master does by design), and one that ignores TERM
+after `fleetdoctor` itself has exited, since `timeout` then exits without
+waiting for it. A finished ask is not stopped: what `fleetdoctor` leaves
+running on purpose is Fleet doctor's. When the shell itself exits or
+reloads during an ask, Quickshell kills `timeout` with KILL, which reaches
+no further.
+
 ## `FleetDoctor.qml` (bar widget)
 
 - A `Panel` with `manageIpc: false`. Settings `fleetdoctor` and
   `refreshSec`, read with `setting()` and clamped in the view.
 - One `Process` with `StdioCollector`s; completion is handled on
   `onRunningChanged`, since a command that fails to start only flips
-  `running`. A watchdog stops a call at `ASK_LIMIT`.
+  `running`. `timeout` stops a call at `ASK_LIMIT`; a watchdog stops it
+  10 seconds later should `timeout` not have ended.
 - `BarIconButton`: dimmed only when the view is `clean`; lit before the
   first answer. The mark goes in `labelText` where the shell has it (from
   Omarchy 4.5.0), so the glyph keeps its size. Vertical bars show only the
@@ -127,7 +184,8 @@ machine unreachable.
   as `fleetdoctor` prints it, and Diff and Fix. The footer has Show left
   and fixed (`a`) and Config.
 - Warnings use the theme's `orange`, else `yellow`, else `color3`, else the
-  accent, read from `colors.toml` and again when the palette changes.
+  accent, read from `colors.toml` (by `warnColor()`) and again when the
+  palette changes.
 - All text is rendered with `Text.PlainText`; a test checks every `Text`.
 
 ## `demo/`
@@ -175,7 +233,10 @@ grow). The widget does not work around them.
 Fleet doctor's ticket 061 runs until about 2026-11-28: two weeks testing
 whether the notifications alone show drift first. Until the user says it
 is over, the widget may be in the user's own bar only pointed at `demo/fleetdoctor`,
-never at the real `fleetdoctor`.
+never at the real `fleetdoctor`: added with `demo/run`, never with
+`omarchy plugin enable`, which would add the entry with the default
+command. A live check otherwise uses a scratch copy under another plugin
+id whose every default and fallback is the demo (see Lessons).
 
 What the user wished they could see at a glance in those weeks, which
 shapes the popup:
@@ -193,6 +254,14 @@ shapes the popup:
   whose every default was the demo. A changed QML file reached through a
   link is not reloaded by `omarchy-shell shell rescanPlugins` (the old
   compiled file stays); `omarchy restart shell` loads it.
+- 2026-11-15, stopping an ask: checked live from a copy under another
+  plugin id, every default and fallback the demo, whose `hang` also
+  started a child. In the shell, `timeout` led its own process group with
+  the fake and its child in it; at 120 seconds the ask ended with exit 124,
+  shown as "did not answer within 120s; stopped", and nothing it started
+  was left. `View.warnColor()` read the theme's orange in the shell's JS
+  engine. A new plugin id is picked up by `rescanPlugins`; no shell restart
+  was needed.
 
 Nothing runs with elevated privileges, and nothing is installed outside the
 plugin folder. Node.js and shellcheck are development dependencies for the

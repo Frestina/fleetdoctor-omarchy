@@ -21,8 +21,11 @@ var REFRESH_MIN = 600
 var REFRESH_MAX = 3600
 var REFRESH_DEFAULT = 600
 // An ask still running after this long is stopped and shown as an error, so a
-// hung ssh never leaves an old answer on show as if it were current.
+// hung ssh never leaves an old answer on show as if it were current. What
+// it started gets TERM at ASK_LIMIT, and KILL KILL_AFTER seconds later if it
+// is still running (see askArgv).
 var ASK_LIMIT = 120
+var KILL_AFTER = 5
 
 // Nerd Font (Material Design) glyphs, by codepoint.
 function glyph(cp) {
@@ -169,9 +172,17 @@ function processArgv(cmd, args) {
   return ["sh", "-c", 'c=$1; shift; ' + FIND + '; exec "$c" "$@"', "sh", command(cmd)].concat(args)
 }
 
-// The one command the widget runs by itself.
-function askArgv(cmd) {
-  return processArgv(cmd, ["--json"])
+// The one command the widget runs by itself, under coreutils timeout. timeout
+// puts the ask in a process group of its own, so a stop reaches everything
+// fleetdoctor started, such as a viewer's ssh to the main machine, and not
+// only fleetdoctor: Quickshell's running = false signals the direct child
+// alone. At limit seconds (ASK_LIMIT), or on the widget's own stop, the
+// group gets TERM, and KILL killAfter seconds later if fleetdoctor is still
+// running. timeout exits 124 when it stopped the ask (see classify). The
+// limits are arguments only for the tests.
+function askArgv(cmd, limit, killAfter) {
+  return ["timeout", "-k", String(killAfter || KILL_AFTER), String(limit || ASK_LIMIT)]
+    .concat(processArgv(cmd, ["--json"]))
 }
 
 // For a terminal: a shell line that runs fleetdoctor with args, each quoted.
@@ -204,6 +215,20 @@ function reportLine(cmd, all) {
 
 function editLine(cmd) {
   return terminal(shellLine(cmd, ["edit"]))
+}
+
+// --- the theme ------------------------------------------------------------
+
+// The warning colour from a theme's colors.toml: its orange, else yellow, else
+// color3, as "#rrggbb"; "" when it has none of them (the QML then uses the
+// accent). Only `name = "#rrggbb"` lines count, quoted or not.
+function warnColor(text) {
+  var found = Object.create(null)
+  String(text || "").split("\n").forEach(function(line) {
+    var match = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*["']?(#[0-9A-Fa-f]{6})/)
+    if (match) found[match[1]] = match[2]
+  })
+  return found.orange || found.yellow || found.color3 || ""
 }
 
 // --- reading the answer -----------------------------------------------------
@@ -246,11 +271,12 @@ function shapeProblem(d) {
 
 // Sorts one run, {started, exitCode, stdout, stderr, timedOut}, by the
 // contract in Fleet doctor's spec (Command, exit codes):
+//   stopped by the widget, or 124 (timeout stopped it): did not answer
 //   not started or 127: fleetdoctor not found
 //   2, or any code but 0 and 1: the call failed, with stderr's first line
 //   0 or 1 with JSON that is not schema 1: an answer that does not read
 function classify(run) {
-  if (run.timedOut)
+  if (run.timedOut || run.exitCode === 124)
     return { kind: "error", reason: "fleetdoctor did not answer within " + ASK_LIMIT + "s; stopped",
              detail: lines(run.stderr) }
   if (!run.started || run.exitCode === 127)
@@ -433,12 +459,12 @@ function model(run, nowMs, showAll) {
 }
 
 if (typeof module !== "undefined") module.exports = {
-  PLUGIN_ID: PLUGIN_ID, NOT_CHECKED: NOT_CHECKED, FLOOR: FLOOR, ASK_LIMIT: ASK_LIMIT,
+  PLUGIN_ID: PLUGIN_ID, NOT_CHECKED: NOT_CHECKED, FLOOR: FLOOR, ASK_LIMIT: ASK_LIMIT, KILL_AFTER: KILL_AFTER,
   REFRESH_MIN: REFRESH_MIN, REFRESH_MAX: REFRESH_MAX, REFRESH_DEFAULT: REFRESH_DEFAULT, FORMAT: FORMAT,
   ICON: ICON,
   plain: plain, lines: lines, when: when, clock: clock, parseTime: parseTime,
   refreshSec: refreshSec, command: command, mayAsk: mayAsk, due: due, nextAsk: nextAsk,
   quote: quote, processArgv: processArgv, askArgv: askArgv, shellLine: shellLine, terminal: terminal,
   usableId: usableId, fixLine: fixLine, diffLine: diffLine, reportLine: reportLine, editLine: editLine,
-  firstLine: firstLine, shapeProblem: shapeProblem, classify: classify, model: model,
+  warnColor: warnColor, firstLine: firstLine, shapeProblem: shapeProblem, classify: classify, model: model,
 }

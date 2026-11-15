@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# A fleetdoctor that hangs, for tests/ask.test.mjs: it starts a child that
+# would outlive it, as a viewer's ssh to the main machine might, and waits.
+# It appends its own pid and the child's to $HANG_PIDS. With
+# HANG_CHILD=stubborn both ignore TERM, so only KILL stops them.
+set -euo pipefail
+if [[ ${HANG_CHILD:-} == stubborn ]]; then trap '' TERM; fi
+sleep 300 &
+printf '%s\n' "$$" "$!" >>"$HANG_PIDS"
+wait

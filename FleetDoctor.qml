@@ -187,16 +187,11 @@ Panel {
   }
 
   // Warnings in the theme's orange (or yellow), which the shell's palette
-  // lacks; its accent can be any hue, red included.
+  // lacks; its accent can be any hue, red included. Read by the view.
   property color warnColor: Color.accent
 
   function loadWarnColor(raw) {
-    var found = {}
-    String(raw || "").split("\n").forEach(function(line) {
-      var match = line.match(/^\s*([A-Za-z0-9_-]+)\s*=\s*["']?(#[0-9A-Fa-f]{6})/)
-      if (match) found[match[1]] = match[2]
-    })
-    root.warnColor = found.orange || found.yellow || found.color3 || Color.accent
+    root.warnColor = View.warnColor(raw) || Color.accent
   }
 
   onOpenedChanged: if (opened && ready) ask()
@@ -238,9 +233,12 @@ Panel {
   }
 
   // A hung call (an ssh that never answers) is stopped and shown as an error,
-  // so an old answer never stays on show as if it were current.
+  // so an old answer never stays on show as if it were current. timeout in
+  // askArgv stops it at ASK_LIMIT, with its whole process group; this is the
+  // backstop, should timeout not have ended by then. running = false sends
+  // TERM to timeout, which passes it to the group.
   Timer {
-    interval: View.ASK_LIMIT * 1000
+    interval: (View.ASK_LIMIT + View.KILL_AFTER + 5) * 1000
     running: root.asking
     onTriggered: {
       root.timedOut = true

@@ -27,6 +27,10 @@ function show(name, showAll = false, change = {}) {
   return View.model(runOf(name, change), NOW, showAll)
 }
 
+function qmlSource() {
+  return fs.readFileSync(`${ROOT}FleetDoctor.qml`, "utf8")
+}
+
 function group(m, name) {
   return m.machines.find(g => g.name === name)
 }
@@ -268,6 +272,30 @@ test("an ask stopped at its limit is an error", () => {
   assert.equal(m.kind, "error")
   assert.equal(m.level, "bad")
   assert.match(m.reason, /did not answer within 120s/)
+  // timeout's own stop, exit 124, reads the same.
+  const byTimeout = View.model({ started: true, exitCode: 124, stdout: "", stderr: "" }, NOW)
+  assert.equal(byTimeout.kind, "error")
+  assert.match(byTimeout.reason, /did not answer within 120s/)
+})
+
+// --- the theme's warning colour ---------------------------------------------
+
+test("the warning colour is the theme's orange, else yellow, else color3", () => {
+  assert.equal(View.warnColor('accent = "#7aa2f7"\norange = "#ff9e64"\nyellow = "#e0af68"\n'), "#ff9e64")
+  assert.equal(View.warnColor("yellow = '#e0af68'\ncolor3 = \"#aabbcc\""), "#e0af68")
+  assert.equal(View.warnColor("  color3=#AABBCC  # a comment"), "#AABBCC")
+  // None of them, nothing to read, or not a six-digit colour: "" (the accent).
+  assert.equal(View.warnColor('accent = "#7aa2f7"'), "")
+  assert.equal(View.warnColor(""), "")
+  assert.equal(View.warnColor(undefined), "")
+  assert.equal(View.warnColor('orange = "#fff"\norange_x = "#ff9e64"'), "")
+  assert.equal(View.warnColor('# orange = "#ff9e64"'), "")
+  assert.equal(View.warnColor('__proto__ = "#ff9e64"'), "")
+})
+
+test("the QML leaves colors.toml to the view", () => {
+  assert.match(qmlSource(), /root\.warnColor = View\.warnColor\(raw\) \|\| Color\.accent/)
+  assert.doesNotMatch(qmlSource(), /\.match\(/)
 })
 
 // --- far-side text is text ------------------------------------------------
@@ -331,15 +359,19 @@ test("the default command falls back to ~/.local/bin/fleetdoctor", () => {
   fs.copyFileSync(printer(home), path.join(home, ".local/bin/fleetdoctor"))
   fs.chmodSync(path.join(home, ".local/bin/fleetdoctor"), 0o755)
   const env = { HOME: home, PATH: "/usr/bin:/bin" }
-  const [sh, ...rest] = View.askArgv("")
-  assert.equal(execFileSync(sh, rest, { env }).toString(), "[--json]\n")
+  const [timeout, ...rest] = View.askArgv("")
+  assert.equal(execFileSync(timeout, rest, { env }).toString(), "[--json]\n")
   assert.equal(execFileSync("bash", ["-c", View.shellLine("fleetdoctor", ["fix", "x y"])], { env }).toString(), "[fix]\n[x y]\n")
   // A path given is used as it is, never the fallback.
-  assert.equal(execFileSync(sh, View.processArgv(printer(home), ["--json"]).slice(1), { env }).toString(), "[--json]\n")
+  assert.equal(execFileSync("sh", View.processArgv(printer(home), ["--json"]).slice(1), { env }).toString(), "[--json]\n")
 })
 
-test("the widget's own call is --json and nothing else", () => {
-  assert.deepEqual(View.askArgv("fleetdoctor").slice(4), ["fleetdoctor", "--json"])
+test("the widget's own call is --json and nothing else, under timeout", () => {
+  const argv = View.askArgv("fleetdoctor")
+  assert.deepEqual(argv.slice(0, 4), ["timeout", "-k", String(View.KILL_AFTER), String(View.ASK_LIMIT)])
+  assert.deepEqual(argv.slice(4), View.processArgv("fleetdoctor", ["--json"]))
+  assert.deepEqual(argv.slice(8), ["fleetdoctor", "--json"])
+  assert.ok(!argv.includes("--foreground"), "the ask needs timeout's own process group")
   assert.match(View.reportLine("fleetdoctor", true), /'--all'/)
   assert.match(View.editLine("fleetdoctor"), /'edit'/)
 })

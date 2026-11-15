@@ -1,10 +1,55 @@
 # Develop and test the plugin
 
+Read [README.md](../README.md) and [ARCHITECTURE.md](../ARCHITECTURE.md)
+first: the widget's rules come from Fleet doctor's spec and are listed
+under Rules there.
+
 Run `./tests/run` for the portable checks: the template's structure check,
 `FleetDoctorView.js` against every fixture (in UTC), the QML's static
-rules (plain text, one process, nothing before settings), and the demo
-scripts with `bash -n` and shellcheck. shellcheck missing is a failure. On
-an Omarchy machine also run `omarchy plugin validate "$PWD"`.
+rules (plain text, one process, nothing before settings), the ask against
+a fake that hangs (`tests/ask.test.mjs`, Linux only: nothing it started is
+left running), and the shell scripts with `bash -n` and shellcheck.
+shellcheck missing is a failure. On an Omarchy machine also run
+`omarchy plugin validate "$PWD"`.
+
+The plain-text check from the
+[Build Omarchy Plugins](https://github.com/tcballard/build-omarchy-plugins)
+`omarchy-plugin-test` skill reads every `Text` in the QML for
+`Text.PlainText`. It is not part of `./tests/run`, since it comes with
+the skills, not with this repository. Where the skills are installed:
+
+```bash
+python3 <skills>/omarchy-plugin-test/scripts/check_plain_text.py "$PWD"
+```
+
+It reads the QML as text and stops at a string it cannot follow, such as
+a regular expression with a quote in it, so parsing stays in
+`FleetDoctorView.js`. Portable checks, this one included, do not
+establish live acceptance; see In the bar.
+
+## Conventions
+
+- Test changed behaviour with focused tests. A new state gets a fixture
+  and a test (see Fixtures).
+- Follow the Build Omarchy Plugins guidance, and check the current
+  upstream contract (Omarchy, Quickshell) before relying on an API that
+  may change between versions.
+- The README keeps its centered title, its one category badge and the
+  credit to Fleet doctor. Claim a screenshot, a package listing or a
+  supported version only with evidence (`docs/ACCEPTANCE.json`).
+- Pin workflow actions to a full SHA, and give each workflow the least
+  token permissions it needs.
+- Keep authoring files out of the checkout Omarchy installs: no agent
+  instruction files (`AGENTS.md`, `CLAUDE.md` and the like), which
+  marketplace review rejects in an installable plugin.
+- `.template/blueprint` and the `.template` receipt keep the starter's
+  provenance; change the product files themselves, not the blueprint.
+- Fixtures and docs use only fictional machines (`laptop`, `server`,
+  `tower`), the user `me` and documentation addresses (192.0.2.0/24):
+  never a real hostname, username, address or home path.
+- Docs: sentence case headings, straight quotes, no em dashes, no emoji.
+- Release notes say what changed for the user, following Merge and Tell
+  guidance where it is available (see [the release process](RELEASE.md)).
 
 ## Fixtures
 
@@ -17,7 +62,8 @@ state gets a test (one test fails until every state has one).
 ## In the bar
 
 Until Fleet doctor's ticket 061 is over, the widget is in the bar only
-pointed at `demo/fleetdoctor`. Do not use `omarchy plugin enable` for it:
+pointed at `demo/fleetdoctor`. What you wish you could see at a glance in
+those weeks goes in ARCHITECTURE.md, Until ticket 061 ends. Do not use `omarchy plugin enable` for it:
 that adds the entry with the default command, and the widget would ask the
 real `fleetdoctor`. Link the checkout, then let `demo/run` add the entry
 with the demo command, in one write:

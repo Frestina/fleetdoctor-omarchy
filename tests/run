@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 node scripts/check.mjs
 TZ=UTC node --test tests/*.test.mjs
-scripts=(tests/run demo/run demo/fleetdoctor)
+scripts=(tests/run tests/hang-fleetdoctor demo/run demo/fleetdoctor)
 for f in "${scripts[@]}"; do bash -n "$f"; done
 command -v shellcheck >/dev/null || { echo "tests/run: shellcheck is not installed" >&2; exit 1; }
 shellcheck "${scripts[@]}"
