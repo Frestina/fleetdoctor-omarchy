@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "generated_at": "2026-11-15T13:04:00Z",
+  "stale": true,
+  "last_full_run": null,
+  "machines": [
+    {
+      "name": "laptop",
+      "state": "unknown",
+      "last_checked": null,
+      "error": "not checked yet"
+    },
+    {
+      "name": "server",
+      "state": "unknown",
+      "last_checked": null,
+      "error": "not checked yet"
+    },
+    {
+      "name": "tower",
+      "state": "unknown",
+      "last_checked": null,
+      "error": "not checked yet"
+    }
+  ],
+  "findings": [],
+  "unknowns": []
+}

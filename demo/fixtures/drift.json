@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "generated_at": "2026-11-15T13:04:00Z",
+  "stale": false,
+  "last_full_run": "2026-11-15T13:04:00Z",
+  "machines": [
+    {
+      "name": "laptop",
+      "state": "clean",
+      "last_checked": "2026-11-15T13:04:00Z",
+      "error": null
+    },
+    {
+      "name": "server",
+      "state": "clean",
+      "last_checked": "2026-11-15T13:04:00Z",
+      "error": null
+    },
+    {
+      "name": "tower",
+      "state": "drift",
+      "last_checked": "2026-11-15T13:04:00Z",
+      "error": null
+    }
+  ],
+  "findings": [
+    {
+      "id": "file:tower:~/.config/fleetdrop/hosts",
+      "check": "file",
+      "machine": "tower",
+      "subject": "~/.config/fleetdrop/hosts",
+      "summary": "~/.config/fleetdrop/hosts differs here (36 bytes, sha256 d3ff709d83d1) from laptop, server (53 bytes, sha256 6eba24c103b6)",
+      "state": "open",
+      "first_seen": "2026-11-15T13:04:00Z",
+      "fingerprint": "sha256:73bb2b2d31c4b76ec174c31a381d646b0721be0962de6634b83a831fc8997881",
+      "fix": {
+        "kind": "file.copy",
+        "class": "destructive",
+        "approved": false,
+        "description": "copy ~/.config/fleetdrop/hosts from server over the one here"
+      },
+      "alternatives": []
+    }
+  ],
+  "unknowns": []
+}

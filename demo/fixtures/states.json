@@ -1,0 +1,100 @@
+{
+  "never-run": {
+    "exit": 1,
+    "note": "No run yet: every machine not checked yet, no full run.",
+    "stdout": "never-run.json",
+    "stderr": ""
+  },
+  "clean": {
+    "exit": 0,
+    "note": "Every machine clean, the results fresh.",
+    "stdout": "clean.json",
+    "stderr": ""
+  },
+  "stale": {
+    "exit": 1,
+    "note": "Clean, but the last full run is 3 hours old.",
+    "stdout": "stale.json",
+    "stderr": ""
+  },
+  "drift": {
+    "exit": 1,
+    "note": "tower's fleetdrop hosts file differs: one open finding.",
+    "stdout": "drift.json",
+    "stderr": ""
+  },
+  "fix-failed": {
+    "exit": 1,
+    "note": "As drift, with the finding's state set to failed.",
+    "stdout": "fix-failed.json",
+    "stderr": ""
+  },
+  "fixed": {
+    "exit": 0,
+    "note": "As drift, with the fix run: the finding fixed, tower clean, exit 0.",
+    "stdout": "fixed.json",
+    "stderr": ""
+  },
+  "odd-text": {
+    "exit": 1,
+    "note": "As drift, with a summary holding a bidi override, an escape sequence and markup, and an id with a quote, $( ) and backticks.",
+    "stdout": "odd-text.json",
+    "stderr": ""
+  },
+  "schema-2": {
+    "exit": 1,
+    "note": "As drift, with schema 2.",
+    "stdout": "schema-2.json",
+    "stderr": ""
+  },
+  "left": {
+    "exit": 0,
+    "note": "As drift, after fleetdoctor leave on the finding: left, tower clean, exit 0.",
+    "stdout": "left.json",
+    "stderr": ""
+  },
+  "not-json": {
+    "exit": 1,
+    "note": "Exit 1 with nothing on stdout.",
+    "stderr": ""
+  },
+  "disagree": {
+    "exit": 1,
+    "note": "Exit 1 with clean JSON: a contradiction, never quiet.",
+    "stdout": "disagree.json",
+    "stderr": ""
+  },
+  "mixed": {
+    "exit": 1,
+    "note": "Drift on tower, a finding across every machine, and a needs-key fix waiting for the user.",
+    "stdout": "mixed.json",
+    "stderr": ""
+  },
+  "unknown": {
+    "exit": 1,
+    "note": "tower's fleetdrop hosts file cannot be read: unknown.",
+    "stdout": "unknown.json",
+    "stderr": ""
+  },
+  "unreachable": {
+    "exit": 1,
+    "note": "tower off since the last run reached it.",
+    "stdout": "unreachable.json",
+    "stderr": ""
+  },
+  "broken-config": {
+    "exit": 2,
+    "note": "The main machine's config does not load.",
+    "stderr": "fleetdoctor: /home/me/.config/fleet/doctor/config.toml: Invalid value (at line 1, column 8)\n"
+  },
+  "main-unreachable": {
+    "exit": 2,
+    "note": "The viewer cannot reach the main machine.",
+    "stderr": "ssh: connect to host server port 22: No route to host\nfleetdoctor: cannot reach the main machine, server: ssh: connect to host server port 22: No route to host\n"
+  },
+  "missing": {
+    "exit": 127,
+    "stderr": "",
+    "note": "No fleetdoctor on the PATH."
+  }
+}

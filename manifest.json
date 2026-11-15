@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.frestina.fleetdoctor",
+  "name": "Fleet doctor",
+  "version": "0.1.0",
+  "author": "Frestina",
+  "license": "MIT",
+  "description": "Whether every machine Fleet doctor watches is clean, from fleetdoctor's own results: each machine with its drift and its unknowns. Reads only fleetdoctor --json, and changes nothing itself; a fix opens a terminal.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {"barWidget": "FleetDoctor.qml"},
+  "barWidget": {
+    "displayName": "Fleet doctor",
+    "description": "Bar icon that stays quiet while every machine is clean, and turns orange with a count of findings, or a ? when a machine is unknown, unreachable or not checked, or the results are stale. Red when a fix failed or fleetdoctor could not be asked. Click for each machine, its findings and its unknowns, with Fix and Diff in a terminal.",
+    "category": "Developer Tools",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "fleetdoctor": "fleetdoctor",
+      "refreshSec": 600
+    },
+    "schema": [
+      { "key": "fleetdoctor", "type": "string", "label": "fleetdoctor command", "defaultValue": "fleetdoctor", "description": "The command or its full path. The default also finds ~/.local/bin/fleetdoctor when the shell's PATH lacks it. On a viewer it passes through to the main machine by itself." },
+      { "key": "refreshSec", "type": "integer", "label": "Refresh interval (seconds)", "min": 600, "max": 3600, "step": 60, "defaultValue": 600, "description": "How often it asks fleetdoctor by itself; it also asks when the popup opens, at most every 30 seconds. On a viewer each ask is an ssh connection to the main machine, under its firewall's limit." }
+    ]
+  }
+}

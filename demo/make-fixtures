@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Write demo/fixtures from the real fleetdoctor, run in its own fake fleet.
+
+Needs a Fleet doctor checkout (default ../fleetdoctor, or $FLEETDOCTOR_DIR).
+Each state is fleetdoctor's own answer, from its tests' FakeFleet: no ssh,
+no second machine, throwaway homes, the fictional machines laptop (the
+viewer), server (the main machine) and tower. The command runs as on a
+viewer: `fleetdoctor --json` on laptop, passed through to server by the
+fake ssh, as the widget's call is.
+
+Times are moved so that every fixture's generated_at is NOW, which the
+tests and demo/fleetdoctor take as the fixtures' now. A few states have no
+fleet that makes them on demand (a fix that failed, one that ran, odd
+text from a checked machine, an answer that does not read): those are the
+real answer with one field changed, said so in their note.
+
+demo/fixtures/states.json lists every state: its exit code, its stdout
+file (or none), its stderr, and a note. Run again after a Fleet doctor
+change to its JSON, then ./tests/run.
+"""
+
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "fixtures"
+FD = Path(os.environ.get("FLEETDOCTOR_DIR", HERE.parent.parent / "fleetdoctor")).resolve()
+NOW = datetime.datetime(2026, 11, 15, 13, 5, tzinfo=datetime.timezone.utc)
+TIME = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')
+# The fake fleet's homes, wherever its temp folder was, read as a fictional one.
+HOMES = re.compile(r"/[^\s'\"]*/fleetdoctor-test-[^/\s]+/homes/[A-Za-z0-9._-]+")
+
+sys.path.insert(0, str(FD))
+from tests.fleet import FakeFleet  # noqa: E402
+from fleetdoctor import results  # noqa: E402
+
+COMMAND = FD / "bin" / "fleetdoctor"
+HOSTS = "~/.config/fleetdrop/hosts"
+MAIN = f"""\
+[[file]]
+path = "{HOSTS}"
+
+[[file]]
+path = "~/.config/starship.toml"
+
+[[check]]
+name = "keyring"
+run = '''
+if [ -e ~/keyring-ok ]; then echo ok; else printf 'finding\\tkeyring\\tthe keyring is locked here\\n'; fi
+'''
+machines = ["tower"]
+fix = 'touch ~/keyring-ok'
+fix_class = "needs_key"
+
+[[approve]]
+fix = "file.copy"
+machines = ["tower"]
+"""
+
+
+class Fleet:
+    def __init__(self):
+        self.f = FakeFleet(("laptop", "server", "tower"), local="server")
+
+    def __enter__(self):
+        self.f.__enter__()
+        cfg = self.f.write("server", ".config/fleet/doctor/config.toml", MAIN)
+        cfg.chmod(0o600)
+        self.f.link("server", ".local/bin/fleetdoctor", COMMAND)
+        # laptop is the viewer: its config names the main machine.
+        self.f.hosts("".join(f"{n} {n}\n" for n in ("laptop", "server", "tower")), "laptop")
+        self.f.write("laptop", ".config/fleet/doctor/config.toml", 'main = "server"\n').chmod(0o600)
+        for m in ("laptop", "server", "tower"):
+            self.f.write(m, HOSTS[2:], "laptop 192.0.2.10\nserver 192.0.2.20\ntower 192.0.2.30\n")
+            self.f.write(m, ".config/starship.toml", 'format = "$all"\n')
+        self.f.write("tower", "keyring-ok")
+        return self
+
+    def __exit__(self, *exc):
+        return self.f.__exit__(*exc)
+
+    def run(self, machine, *argv):
+        done = subprocess.run([str(COMMAND), *argv], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=120,
+                              env={**os.environ, "HOME": str(self.f.home(machine))})
+        return done.returncode, done.stdout, done.stderr
+
+    def check(self):
+        return self.run("server", "check")
+
+    def view(self):
+        """The widget's call, on the viewer."""
+        return self.run("laptop", "--json")
+
+    def state_file(self):
+        return self.f.home("server") / ".local" / "state" / "fleet" / "doctor" / results.FILE
+
+    def age(self, hours):
+        """Make the last full run hours older, as if the hourly run stopped."""
+        r = results.load(self.state_file())
+        r.last_full_run -= datetime.timedelta(hours=hours)
+        results.save(r, self.state_file())
+
+
+def moved(text):
+    """Every time moved so that generated_at is NOW, and the others whole
+    minutes before it, rounded up: a run that took a second more is the
+    same fixture."""
+    data = json.loads(text)
+    then = datetime.datetime.strptime(data["generated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=datetime.timezone.utc)
+
+    def one(m):
+        t = datetime.datetime.strptime(m[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+        minutes = max(1, -(-int((then - t).total_seconds()) // 60))
+        return '"' + (NOW - datetime.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ") + '"'
+    return TIME.sub(one, text)
+
+
+def main():
+    if not COMMAND.exists():
+        sys.exit(f"make-fixtures: no Fleet doctor at {FD}; set FLEETDOCTOR_DIR")
+    states = {}
+
+    def keep(name, run, note, edit=None):
+        code, out, err = run
+        out, err = HOMES.sub("/home/me", out), HOMES.sub("/home/me", err)
+        entry = {"exit": code, "note": note}
+        if out:
+            text = moved(out)
+            if edit:
+                data = json.loads(text)
+                edit(data)
+                text = json.dumps(data, indent=2) + "\n"
+            (OUT / f"{name}.json").write_text(text)
+            entry["stdout"] = f"{name}.json"
+        entry["stderr"] = err
+        states[name] = entry
+        print(f"make-fixtures: {name}: exit {code}")
+
+    OUT.mkdir(exist_ok=True)
+    for old in OUT.glob("*.json"):
+        old.unlink()
+
+    with Fleet() as f:
+        keep("never-run", f.view(), "No run yet: every machine not checked yet, no full run.")
+        f.check()
+        keep("clean", f.view(), "Every machine clean, the results fresh.")
+        f.age(3)
+        keep("stale", f.view(), "Clean, but the last full run is 3 hours old.")
+
+    with Fleet() as f:
+        f.f.write("tower", HOSTS[2:], "laptop 192.0.2.10\nserver 192.0.2.20\n")
+        f.check()
+        keep("drift", f.view(), "tower's fleetdrop hosts file differs: one open finding.")
+
+        def failed(d):
+            for x in d["findings"]:
+                x["state"] = "failed"
+        keep("fix-failed", f.view(), "As drift, with the finding's state set to failed.", failed)
+
+        def fixed(d):
+            for x in d["findings"]:
+                x["state"] = "fixed"
+            for m in d["machines"]:
+                m["state"] = "clean"
+        keep("fixed", (0, f.view()[1], ""), "As drift, with the fix run: the finding fixed, "
+             "tower clean, exit 0.", fixed)
+
+        def odd(d):
+            x = d["findings"][0]
+            x["summary"] = ("~/.config/fleetdrop/hosts is \u202eevil\u202c here \x1b[31mred\x1b[0m "
+                            "<b>bold</b> <img src=\"https://192.0.2.1/t\">")
+            x["id"] = "file:tower:~/it's a $(dir) `x`"
+        keep("odd-text", f.view(), "As drift, with a summary holding a bidi override, an "
+             "escape sequence and markup, and an id with a quote, $( ) and backticks.", odd)
+
+        def schema2(d):
+            d["schema"] = 2
+        keep("schema-2", f.view(), "As drift, with schema 2.", schema2)
+        code, _, err = f.run("server", "leave", "file:tower:" + HOSTS, "--note", "tower has its own")
+        assert code == 0, err
+        keep("left", f.view(), "As drift, after fleetdoctor leave on the finding: left, tower "
+             "clean, exit 0.")
+        keep("not-json", (1, "", ""), "Exit 1 with nothing on stdout.")
+        keep("disagree", (1, f.view()[1], ""), "Exit 1 with clean JSON: a contradiction, "
+             "never quiet.", lambda d: (d["findings"].clear(),
+                                        [m.update(state="clean") for m in d["machines"]]))
+
+    with Fleet() as f:
+        f.f.write("laptop", ".config/starship.toml", 'format = "$directory"\n')
+        f.f.write("tower", ".config/starship.toml", 'format = "$git_branch"\n')
+        f.f.write("tower", HOSTS[2:], "tower 192.0.2.30\n")
+        f.f.path("tower", "keyring-ok").unlink()
+        f.check()
+        keep("mixed", f.view(), "Drift on tower, a finding across every machine, and a "
+             "needs-key fix waiting for the user.")
+
+    with Fleet() as f:
+        f.f.path("tower", HOSTS[2:]).chmod(0)
+        f.check()
+        keep("unknown", f.view(), "tower's fleetdrop hosts file cannot be read: unknown.")
+
+    with Fleet() as f:
+        f.check()
+        f.f.unreachable("tower")
+        f.check()
+        keep("unreachable", f.view(), "tower off since the last run reached it.")
+
+    with Fleet() as f:
+        f.check()
+        (f.f.home("server") / ".config/fleet/doctor/config.toml").write_text("mode = \n")
+        keep("broken-config", f.view(), "The main machine's config does not load.")
+
+    with Fleet() as f:
+        f.check()
+        f.f.unreachable("server")
+        keep("main-unreachable", f.view(), "The viewer cannot reach the main machine.")
+
+    states["missing"] = {"exit": 127, "stderr": "", "note": "No fleetdoctor on the PATH."}
+    (OUT / "states.json").write_text(json.dumps(states, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

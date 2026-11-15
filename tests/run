@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# The portable checks: the template's structure check, the view against the
+# fixtures (in UTC), and the shell scripts with bash -n and shellcheck.
+# Nothing is skipped: shellcheck missing is a failure, so "passed" means
+# every check ran.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+node scripts/check.mjs
+TZ=UTC node --test tests/*.test.mjs
+scripts=(tests/run demo/run demo/fleetdoctor)
+for f in "${scripts[@]}"; do bash -n "$f"; done
+command -v shellcheck >/dev/null || { echo "tests/run: shellcheck is not installed" >&2; exit 1; }
+shellcheck "${scripts[@]}"
+python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' demo/make-fixtures

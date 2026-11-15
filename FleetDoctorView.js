@@ -1,0 +1,444 @@
+// What the Fleet doctor widget shows, from one run of `fleetdoctor --json`.
+// Pure: no QML, no I/O, so `node --test` checks it against the fixtures in
+// demo/fixtures.
+//
+// One rule: Fleet doctor decides, the widget displays. This file only sorts
+// what fleetdoctor said into the bar's state, the popup's lines and the
+// commands its buttons run in a terminal. It never reads quiet unless the exit
+// code is 0 and the JSON agrees (rule 1), and its only commands are
+// `fleetdoctor --json` and, in a terminal the user opens, fix, diff, edit and
+// the plain report (rule 2).
+
+var PLUGIN_ID = "io.github.frestina.fleetdoctor" // as in manifest.json; a test checks they match
+var NOT_CHECKED = "not checked yet" // Fleet doctor's own word for a machine with no result
+var ACROSS = "*" // the machine of a finding across machines
+var DRIFT = ["open", "failed"]
+
+// The ssh limit (see ARCHITECTURE.md): at most one ask per FLOOR seconds,
+// however often the popup opens, and none while one is running.
+var FLOOR = 30
+var REFRESH_MIN = 600
+var REFRESH_MAX = 3600
+var REFRESH_DEFAULT = 600
+// An ask still running after this long is stopped and shown as an error, so a
+// hung ssh never leaves an old answer on show as if it were current.
+var ASK_LIMIT = 120
+
+// Nerd Font (Material Design) glyphs, by codepoint.
+function glyph(cp) {
+  var v = cp - 0x10000
+  return String.fromCharCode(0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff))
+}
+var ICON = { doctor: glyph(0xf04d9), refresh: glyph(0xf0450), terminal: glyph(0xf018d),
+             fix: glyph(0xf05b7), diff: glyph(0xf08aa), edit: glyph(0xf03eb),
+             show: glyph(0xf0208), hide: glyph(0xf0209) }
+
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+// Unicode's format characters (category Cf: bidi overrides and isolates,
+// zero-width ones). Listed, not \p{Cf}, so QML's engine needs no Unicode
+// property escapes; a test checks the list against node's \p{Cf}.
+var FORMAT = [[0xad, 0xad], [0x600, 0x605], [0x61c, 0x61c], [0x6dd, 0x6dd], [0x70f, 0x70f],
+  [0x890, 0x891], [0x8e2, 0x8e2], [0x180e, 0x180e], [0x200b, 0x200f], [0x202a, 0x202e],
+  [0x2060, 0x2064], [0x2066, 0x206f], [0xfeff, 0xfeff], [0xfff9, 0xfffb], [0x110bd, 0x110bd],
+  [0x110cd, 0x110cd], [0x13430, 0x1343f], [0x1bca0, 0x1bca3], [0x1d173, 0x1d17a],
+  [0xe0001, 0xe0001], [0xe0020, 0xe007f]]
+
+// Finds fleetdoctor the way the brief says: the setting, and for the default,
+// ~/.local/bin/fleetdoctor when the shell's PATH lacks it. One that is not
+// there exits 127, which classify() reads as not found.
+var FIND = 'if [ "$c" = fleetdoctor ] && ! command -v fleetdoctor >/dev/null 2>&1; then '
+  + 'c="$HOME/.local/bin/fleetdoctor"; fi'
+
+// --- text from checked machines -------------------------------------------
+
+function isFormat(cp) {
+  if (cp < 0xad) return false
+  for (var i = 0; i < FORMAT.length; i++)
+    if (cp >= FORMAT[i][0] && cp <= FORMAT[i][1]) return true
+  return false
+}
+
+function hex(n, width) {
+  var s = n.toString(16)
+  while (s.length < width) s = "0" + s
+  return s
+}
+
+// Text as Fleet doctor's terminal output shows it: control characters (C0,
+// DEL, C1) written \xNN, format characters \u{NNNN}, so neither can hide or
+// reorder what is shown. Bounded to limit characters. Every string from the
+// JSON or stderr goes through here before it is shown.
+function plain(value, limit) {
+  if (value === null || value === undefined) return ""
+  var s = String(value), out = ""
+  limit = limit || 400
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i), cp = c
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      var lo = s.charCodeAt(i + 1)
+      if (lo >= 0xdc00 && lo <= 0xdfff) cp = 0x10000 + ((c - 0xd800) << 10) + (lo - 0xdc00)
+    }
+    var ch = cp > 0xffff ? s.substr(i, 2) : s.charAt(i)
+    if (cp > 0xffff) i++
+    if (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) out += "\\x" + hex(cp, 2)
+    else if (isFormat(cp)) out += "\\u{" + hex(cp, 4) + "}"
+    else out += ch
+    if (out.length > limit) return out.slice(0, limit) + "…"
+  }
+  return out
+}
+
+// stderr as lines, each plain, without blank ones; at most max lines.
+function lines(text, max) {
+  var all = String(text || "").split("\n").map(function(l) { return l.replace(/\r$/, "") })
+    .filter(function(l) { return l.trim() !== "" })
+  var shown = all.slice(0, max || 8).map(function(l) { return plain(l, 300) })
+  if (all.length > shown.length) shown.push("(" + (all.length - shown.length) + " more lines)")
+  return shown
+}
+
+// --- times ------------------------------------------------------------------
+
+function pad(n) {
+  return (n < 10 ? "0" : "") + n
+}
+
+// The JSON's times are UTC to the second: 2026-10-15T13:00:04Z.
+function parseTime(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value)) return null
+  var ms = Date.parse(value)
+  return isNaN(ms) ? null : ms
+}
+
+// "14:10" today, "Nov 3 06:00" on another day; in this machine's time zone.
+// A time that does not read is shown as it came, plain.
+function when(value, nowMs) {
+  if (value === null || value === undefined) return "never"
+  var ms = typeof value === "number" ? value : parseTime(value)
+  if (ms === null) return plain(value, 40)
+  var d = new Date(ms), n = new Date(nowMs)
+  var time = pad(d.getHours()) + ":" + pad(d.getMinutes())
+  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate())
+    return time
+  return MONTHS[d.getMonth()] + " " + d.getDate() + " " + time
+}
+
+function clock(ms) {
+  var d = new Date(ms)
+  return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds())
+}
+
+// --- settings and pacing ----------------------------------------------------
+
+function refreshSec(value) {
+  var n = Number(value)
+  if (!isFinite(n) || n <= 0) n = REFRESH_DEFAULT
+  return Math.min(REFRESH_MAX, Math.max(REFRESH_MIN, Math.round(n)))
+}
+
+function command(value) {
+  return String(value || "").trim() || "fleetdoctor"
+}
+
+// Whether an ask may start now: none running anywhere, and none started in
+// the last FLOOR seconds. lastMs is the latest start over every monitor's copy.
+function mayAsk(lastMs, nowMs, running) {
+  if (running) return false
+  return !lastMs || nowMs - lastMs >= FLOOR * 1000
+}
+
+// Whether the timer's ask is due: refreshSec since the last one started.
+function due(lastMs, nowMs, refresh) {
+  return !lastMs || nowMs - lastMs >= refreshSec(refresh) * 1000 - 1000
+}
+
+// When a floored ask may go again, for the refresh button's tooltip.
+function nextAsk(lastMs) {
+  return lastMs ? lastMs + FLOOR * 1000 : 0
+}
+
+// --- commands ---------------------------------------------------------------
+
+function quote(value) {
+  return "'" + String(value).replace(/'/g, "'\\''") + "'"
+}
+
+// For a Process: argv that runs fleetdoctor with args, never through a line.
+function processArgv(cmd, args) {
+  return ["sh", "-c", 'c=$1; shift; ' + FIND + '; exec "$c" "$@"', "sh", command(cmd)].concat(args)
+}
+
+// The one command the widget runs by itself.
+function askArgv(cmd) {
+  return processArgv(cmd, ["--json"])
+}
+
+// For a terminal: a shell line that runs fleetdoctor with args, each quoted.
+function shellLine(cmd, args) {
+  return "c=" + quote(command(cmd)) + "; " + FIND + '; "$c"' + args.map(function(a) { return " " + quote(a) }).join("")
+}
+
+// Omarchy's floating terminal (xdg-terminal-exec underneath), which waits for
+// a key at the end, so what fleetdoctor said stays on screen.
+function terminal(line) {
+  return "omarchy-launch-floating-terminal-with-presentation " + quote(line)
+}
+
+// An id travels as one argument, as it came: a NUL cannot, so no button.
+function usableId(id) {
+  return typeof id === "string" && id !== "" && id.indexOf("\u0000") < 0
+}
+
+function fixLine(cmd, id) {
+  return usableId(id) ? terminal(shellLine(cmd, ["fix", id])) : ""
+}
+
+function diffLine(cmd, id) {
+  return usableId(id) ? terminal(shellLine(cmd, ["diff", id])) : ""
+}
+
+function reportLine(cmd, all) {
+  return terminal(shellLine(cmd, all ? ["--all"] : []))
+}
+
+function editLine(cmd) {
+  return terminal(shellLine(cmd, ["edit"]))
+}
+
+// --- reading the answer -----------------------------------------------------
+
+function firstLine(text) {
+  var l = lines(text, 1)
+  return l.length ? l[0] : ""
+}
+
+function isObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v)
+}
+
+// Why the JSON does not read as schema 1, or "" when it does. Only what the
+// widget relies on is checked: the contract may grow fields within schema 1.
+function shapeProblem(d) {
+  if (!isObject(d)) return "not a JSON object"
+  if (d.schema !== 1)
+    return d.schema === undefined ? "no schema" : "schema " + plain(JSON.stringify(d.schema), 20)
+      + ", and this widget reads schema 1: update the widget"
+  if (typeof d.stale !== "boolean") return "no stale"
+  if (d.last_full_run !== null && parseTime(d.last_full_run) === null) return "last_full_run is not a time"
+  if (!Array.isArray(d.machines) || !Array.isArray(d.findings) || !Array.isArray(d.unknowns))
+    return "machines, findings or unknowns is not a list"
+  for (var i = 0; i < d.machines.length; i++) {
+    var m = d.machines[i]
+    if (!isObject(m) || typeof m.name !== "string" || typeof m.state !== "string") return "a machine without a name or state"
+  }
+  for (var j = 0; j < d.findings.length; j++) {
+    var f = d.findings[j]
+    if (!isObject(f) || typeof f.id !== "string" || typeof f.machine !== "string" || typeof f.state !== "string")
+      return "a finding without an id, machine or state"
+  }
+  for (var k = 0; k < d.unknowns.length; k++) {
+    var u = d.unknowns[k]
+    if (!isObject(u) || typeof u.machine !== "string" || typeof u.check !== "string") return "an unknown without a machine or check"
+  }
+  return ""
+}
+
+// Sorts one run, {started, exitCode, stdout, stderr, timedOut}, by the
+// contract in Fleet doctor's spec (Command, exit codes):
+//   not started or 127: fleetdoctor not found
+//   2, or any code but 0 and 1: the call failed, with stderr's first line
+//   0 or 1 with JSON that is not schema 1: an answer that does not read
+function classify(run) {
+  if (run.timedOut)
+    return { kind: "error", reason: "fleetdoctor did not answer within " + ASK_LIMIT + "s; stopped",
+             detail: lines(run.stderr) }
+  if (!run.started || run.exitCode === 127)
+    return { kind: "missing", reason: "fleetdoctor not found",
+             detail: ["No `fleetdoctor` on the shell's PATH and no ~/.local/bin/fleetdoctor. Install "
+               + "Fleet doctor, or set the widget's fleetdoctor setting to its full path."] }
+  if (run.exitCode !== 0 && run.exitCode !== 1) {
+    var said = lines(run.stderr)
+    return { kind: "error",
+             reason: said.length ? said[0] : "fleetdoctor exited " + run.exitCode + " and said nothing",
+             detail: said.slice(1).concat(run.exitCode === 2 ? [] : ["(exit " + run.exitCode + ")"]) }
+  }
+  var data
+  try {
+    data = JSON.parse(run.stdout)
+  } catch (e) {
+    return { kind: "unread", reason: "fleetdoctor's answer does not read",
+             detail: [String(run.stdout || "").trim() === "" ? "It printed nothing on stdout (exit "
+               + run.exitCode + ")." : "It is not JSON (exit " + run.exitCode + ")."] }
+  }
+  var problem = shapeProblem(data)
+  if (problem)
+    return { kind: "unread", reason: "fleetdoctor's answer does not read", detail: [problem + "."] }
+  return { kind: "results", data: data }
+}
+
+function inDrift(f) {
+  return DRIFT.indexOf(f.state) >= 0
+}
+
+var MARKS = { left: "left", fixed: "fixed", failed: "fix failed" }
+var CLASSES = { normal: "normal", destructive: "destructive", needs_key: "needs key" }
+
+// One fix as `fleetdoctor` prints it: description (kind, class, approved,
+// waiting for you).
+function fixText(f, fx) {
+  if (!isObject(fx)) return ""
+  var tags = [plain(fx.kind, 60), fx["class"] in CLASSES ? CLASSES[fx["class"]] : plain(fx["class"], 30)]
+  if (fx.approved === true) tags.push("approved")
+  if (fx["class"] === "needs_key" && inDrift(f)) tags.push("waiting for you")
+  return plain(fx.description, 300) + " (" + tags.filter(function(t) { return t !== "" }).join(", ") + ")"
+}
+
+function findingRow(f, nowMs) {
+  var alts = Array.isArray(f.alternatives) ? f.alternatives : []
+  var drift = inDrift(f)
+  var hasFix = isObject(f.fix)
+  return {
+    id: f.id, // as it came: what the fix and diff commands get, quoted
+    idText: plain(f.id, 200),
+    summary: plain(f.summary, 400),
+    state: plain(f.state, 20),
+    mark: f.state in MARKS ? MARKS[f.state] : (f.state === "open" ? "" : plain(f.state, 20)),
+    level: f.state === "failed" ? "bad" : drift ? "warn" : "none",
+    drift: drift,
+    since: f.first_seen ? "since " + when(f.first_seen, nowMs) : "",
+    fixes: (hasFix ? [f.fix] : []).concat(alts).map(function(fx, i) {
+      return (i ? "or: " : "fix: ") + fixText(f, fx)
+    }).filter(function(t) { return !/^(fix|or): $/.test(t) }),
+    // Fix and diff only for drift that has a fix, and an id that can travel.
+    canFix: drift && hasFix && usableId(f.id),
+    canDiff: drift && hasFix && usableId(f.id),
+  }
+}
+
+function machineRow(m, nowMs) {
+  var notChecked = m.error === NOT_CHECKED
+  var clean = m.state === "clean" && (m.error === null || m.error === undefined)
+  var word = m.state === "unreachable" ? "unreachable, last checked " + when(m.last_checked, nowMs)
+    : notChecked ? NOT_CHECKED
+    : plain(m.state, 40)
+  return {
+    name: plain(m.name, 80), key: m.name,
+    state: m.state, word: word, clean: clean,
+    level: clean ? "ok" : "warn",
+    error: m.error && !notChecked ? plain(m.error, 400) : "",
+    rawError: m.error,
+    findings: [], unknowns: [],
+  }
+}
+
+// Everything the widget shows, from one run (see classify). nowMs is the time
+// of the run, showAll whether left and fixed findings show, as
+// `fleetdoctor --all` does.
+function model(run, nowMs, showAll) {
+  var c = classify(run)
+  var out = { kind: c.kind, level: "quiet", count: 0, mark: "", tooltip: "",
+              header: "", reason: c.reason || "", detail: c.detail || [],
+              notices: [], machines: [], across: [], hidden: 0, clean: false }
+  if (c.kind !== "results") {
+    out.level = c.kind === "missing" ? "warn" : "bad"
+    out.mark = "!"
+    out.tooltip = "Fleet doctor: " + out.reason
+    out.header = c.kind === "missing" ? "not found" : c.kind === "unread" ? "answer does not read" : "call failed"
+    return out
+  }
+
+  var d = c.data
+  var byName = {}
+  out.machines = d.machines.map(function(m) {
+    var row = machineRow(m, nowMs)
+    byName[m.name] = row
+    return row
+  })
+  // A finding or unknown for a machine not in the list still shows, under
+  // its own name: nothing the JSON says is dropped.
+  var group = function(name) {
+    if (!(name in byName)) {
+      byName[name] = { name: plain(name, 80), key: name, state: "", word: "not in the machine list",
+                       clean: false, level: "warn", error: "", rawError: null,
+                       findings: [], unknowns: [] }
+      out.machines.push(byName[name])
+    }
+    return byName[name]
+  }
+
+  var drift = 0, failed = 0
+  d.findings.forEach(function(f) {
+    if (inDrift(f)) {
+      drift++
+      if (f.state === "failed") failed++
+    } else {
+      out.hidden++
+      if (!showAll) return
+    }
+    var row = findingRow(f, nowMs)
+    if (f.machine === ACROSS) out.across.push(row)
+    else group(f.machine).findings.push(row)
+  })
+
+  var unknowns = 0
+  d.unknowns.forEach(function(u) {
+    unknowns++
+    var g = group(u.machine)
+    // A busy machine gives every check its error; the machine's line says it.
+    if (g.rawError !== null && g.rawError !== undefined && u.reason === g.rawError) return
+    g.unknowns.push({ check: plain(u.check, 120), reason: plain(u.reason, 400) })
+  })
+
+  var unreachable = out.machines.filter(function(m) { return m.state === "unreachable" })
+  var notChecked = out.machines.filter(function(m) { return m.rawError === NOT_CHECKED })
+  var notClean = out.machines.filter(function(m) { return !m.clean })
+
+  if (d.stale)
+    out.notices.push({ level: "warn", text: d.last_full_run === null
+      ? "Fleet doctor hasn't made a full run yet."
+      : "Fleet doctor hasn't run since " + when(d.last_full_run, nowMs) + "." })
+  if (out.machines.length === 0)
+    out.notices.push({ level: "warn", text: "fleetdoctor lists no machines." })
+
+  var needs = d.stale || drift > 0 || unknowns > 0 || notClean.length > 0 || out.machines.length === 0
+  // Rule 1: quiet only when the exit code and the JSON both say clean.
+  if (run.exitCode === 1 && !needs)
+    out.notices.push({ level: "warn", text: "fleetdoctor exited 1, needing a look, but its answer "
+      + "lists nothing that does: see fleetdoctor in a terminal." })
+  if (run.exitCode === 0 && needs && out.machines.length > 0)
+    out.notices.push({ level: "warn", text: "fleetdoctor exited 0, but its answer lists what "
+      + "needs a look, shown here." })
+  out.clean = run.exitCode === 0 && !needs
+
+  out.count = drift
+  out.level = out.clean ? "quiet" : failed > 0 ? "bad" : "warn"
+  out.mark = drift > 0 ? String(drift) : out.clean ? "" : "?"
+
+  // The tooltip: what needs a look, most telling first.
+  var parts = []
+  if (drift) parts.push(drift + (drift === 1 ? " finding" : " findings")
+    + (failed ? " (" + failed + " fix failed)" : ""))
+  if (unknowns) parts.push(unknowns + " unknown")
+  unreachable.forEach(function(m) { parts.push(m.name + " unreachable") })
+  if (notChecked.length) parts.push(notChecked.map(function(m) { return m.name }).join(", ") + " " + NOT_CHECKED)
+  if (d.stale) parts.push(d.last_full_run === null ? "no full run yet" : "stale since " + when(d.last_full_run, nowMs))
+  if (!parts.length && !out.clean) parts.push(out.machines.length ? "exit 1 with nothing listed" : "no machines")
+  var n = out.machines.length
+  out.tooltip = "Fleet doctor: " + (out.clean ? (n === 1 ? "1 machine clean" : "all " + n + " machines clean")
+    : parts.join(" · "))
+  out.header = (n === 1 ? "1 machine" : n + " machines") + " · last run "
+    + (d.last_full_run === null ? "never" : when(d.last_full_run, nowMs))
+  return out
+}
+
+if (typeof module !== "undefined") module.exports = {
+  PLUGIN_ID: PLUGIN_ID, NOT_CHECKED: NOT_CHECKED, FLOOR: FLOOR, ASK_LIMIT: ASK_LIMIT,
+  REFRESH_MIN: REFRESH_MIN, REFRESH_MAX: REFRESH_MAX, REFRESH_DEFAULT: REFRESH_DEFAULT, FORMAT: FORMAT,
+  ICON: ICON,
+  plain: plain, lines: lines, when: when, clock: clock, parseTime: parseTime,
+  refreshSec: refreshSec, command: command, mayAsk: mayAsk, due: due, nextAsk: nextAsk,
+  quote: quote, processArgv: processArgv, askArgv: askArgv, shellLine: shellLine, terminal: terminal,
+  usableId: usableId, fixLine: fixLine, diffLine: diffLine, reportLine: reportLine, editLine: editLine,
+  firstLine: firstLine, shapeProblem: shapeProblem, classify: classify, model: model,
+}

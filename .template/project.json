@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "templateVersion": "0.1.0",
+  "kind": "plugin",
+  "owner": "Frestina",
+  "repo": "fleetdoctor-omarchy",
+  "slug": "fleetdoctor",
+  "name": "Fleet doctor",
+  "author": "Frestina",
+  "id": "io.github.frestina.fleetdoctor",
+  "description": "Bar widget for Fleet doctor: whether every machine in the fleet is clean, from fleetdoctor's own results, with nothing of its own to check or change.",
+  "year": "2026",
+  "inspiration": "",
+  "initialized": true
+}

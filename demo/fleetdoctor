@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# A fake fleetdoctor for screenshots and trying the widget's states. For
+# `--json` it answers as demo/fixtures/states.json says for the state named
+# on the first line of $XDG_RUNTIME_DIR/fleetdoctor-demo (else "mixed"): that
+# state's stdout file, with its times moved to now, its stderr and its exit
+# code. Two more states have no entry there: "slow" answers as mixed after
+# 4 seconds, and "hang" never answers, until the widget stops it at its
+# limit. Anything else (fix, diff, edit, or the plain report in a terminal)
+# says what it would have done and changes nothing. Fictional names only.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+state=$(head -n1 "${XDG_RUNTIME_DIR:-/tmp}/fleetdoctor-demo" 2>/dev/null || true)
+state=${state:-mixed}
+
+if [[ ${1:-} != --json || $# -ne 1 ]]; then
+  printf 'demo: fleetdoctor'
+  printf ' %q' "$@"
+  printf ': nothing done, this is the demo\n'
+  exit 0
+fi
+
+case $state in
+  slow) sleep 4; state=mixed ;;
+  hang) exec sleep 3600 ;;
+esac
+
+exec python3 -I - "$here/fixtures" "$state" <<'PY'
+import datetime, json, re, sys
+fixtures, state = sys.argv[1:]
+states = json.load(open(f"{fixtures}/states.json"))
+if state not in states:
+    sys.exit(f"demo: no state {state}")
+s = states[state]
+now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+base = datetime.datetime(2026, 11, 15, 13, 5, tzinfo=datetime.timezone.utc)  # the fixtures' now
+
+def moved(m):
+    t = datetime.datetime.strptime(m[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    return '"' + (t + (now - base)).strftime("%Y-%m-%dT%H:%M:%SZ") + '"'
+
+if "stdout" in s:
+    text = open(f"{fixtures}/{s['stdout']}").read()
+    sys.stdout.write(re.sub(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"', moved, text))
+sys.stderr.write(s["stderr"])
+sys.exit(s["exit"])
+PY

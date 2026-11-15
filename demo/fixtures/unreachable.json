@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "generated_at": "2026-11-15T13:04:00Z",
+  "stale": false,
+  "last_full_run": "2026-11-15T13:04:00Z",
+  "machines": [
+    {
+      "name": "laptop",
+      "state": "clean",
+      "last_checked": "2026-11-15T13:04:00Z",
+      "error": null
+    },
+    {
+      "name": "server",
+      "state": "clean",
+      "last_checked": "2026-11-15T13:04:00Z",
+      "error": null
+    },
+    {
+      "name": "tower",
+      "state": "unreachable",
+      "last_checked": "2026-11-15T13:04:00Z",
+      "error": "ssh: connect to host tower port 22: No route to host"
+    }
+  ],
+  "findings": [],
+  "unknowns": []
+}
