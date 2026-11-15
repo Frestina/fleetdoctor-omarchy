@@ -26,6 +26,14 @@ var REFRESH_DEFAULT = 600
 // is still running (see askArgv).
 var ASK_LIMIT = 120
 var KILL_AFTER = 5
+// What the widget reads of one answer, at most: stdout up to OUT_MAX bytes
+// (answers are a few kilobytes), stderr up to ERR_MAX. Longer stdout is cut
+// before Quickshell collects it, and the ask exits TOO_LONG, which is not
+// one of Fleet doctor's exit codes (0, 1, 2). Longer stderr is cut too, and
+// the rest drained, so a chatty fleetdoctor is not stopped for it.
+var OUT_MAX = 1048576
+var ERR_MAX = 65536
+var TOO_LONG = 90
 
 // Nerd Font (Material Design) glyphs, by codepoint.
 function glyph(cp) {
@@ -167,9 +175,20 @@ function quote(value) {
   return "'" + String(value).replace(/'/g, "'\\''") + "'"
 }
 
-// For a Process: argv that runs fleetdoctor with args, never through a line.
+// For a Process: argv that runs fleetdoctor with args, never through a line,
+// with what it prints bounded where it is made: stdout and stderr each pass
+// through head, kept apart (fd 3 carries stdout past the stderr pipe), so
+// Quickshell never holds more than OUT_MAX and ERR_MAX bytes. With pipefail
+// the exit code is fleetdoctor's, or TOO_LONG when stdout had more. The
+// wrapper, and the subshell that is fleetdoctor's parent, outlast TERM
+// (trap :) and wait, so timeout's KILL still comes for a fleetdoctor that
+// ignores TERM; a handled trap is reset on exec, so fleetdoctor and its ssh
+// get plain TERM.
+var BOUND = '{ trap : TERM; "$c" "$@" 2>&1 1>&3 3>&- | { head -c ' + ERR_MAX + '; cat >/dev/null; } >&2 3>&-; } 3>&1'
+  + ' | { head -c ' + OUT_MAX + '; if [ "$(head -c 1 | wc -c)" -ne 0 ]; then exit ' + TOO_LONG + '; fi; }'
+
 function processArgv(cmd, args) {
-  return ["sh", "-c", 'c=$1; shift; ' + FIND + '; exec "$c" "$@"', "sh", command(cmd)].concat(args)
+  return ["bash", "-c", 'trap : TERM; set -o pipefail; c=$1; shift; ' + FIND + '; ' + BOUND, "bash", command(cmd)].concat(args)
 }
 
 // The one command the widget runs by itself, under coreutils timeout. timeout
@@ -272,6 +291,7 @@ function shapeProblem(d) {
 // Sorts one run, {started, exitCode, stdout, stderr, timedOut}, by the
 // contract in Fleet doctor's spec (Command, exit codes):
 //   stopped by the widget, or 124 (timeout stopped it): did not answer
+//   TOO_LONG: stdout was over OUT_MAX bytes, an answer that does not read
 //   not started or 127: fleetdoctor not found
 //   2, or any code but 0 and 1: the call failed, with stderr's first line
 //   0 or 1 with JSON that is not schema 1: an answer that does not read
@@ -279,6 +299,9 @@ function classify(run) {
   if (run.timedOut || run.exitCode === 124)
     return { kind: "error", reason: "fleetdoctor did not answer within " + ASK_LIMIT + "s; stopped",
              detail: lines(run.stderr) }
+  if (run.started && run.exitCode === TOO_LONG)
+    return { kind: "unread", reason: "fleetdoctor's answer does not read",
+             detail: ["It is over " + OUT_MAX + " bytes, more than the widget reads."] }
   if (!run.started || run.exitCode === 127)
     return { kind: "missing", reason: "fleetdoctor not found",
              detail: ["No `fleetdoctor` on the shell's PATH and no ~/.local/bin/fleetdoctor. Install "
@@ -460,6 +483,7 @@ function model(run, nowMs, showAll) {
 
 if (typeof module !== "undefined") module.exports = {
   PLUGIN_ID: PLUGIN_ID, NOT_CHECKED: NOT_CHECKED, FLOOR: FLOOR, ASK_LIMIT: ASK_LIMIT, KILL_AFTER: KILL_AFTER,
+  OUT_MAX: OUT_MAX, ERR_MAX: ERR_MAX, TOO_LONG: TOO_LONG,
   REFRESH_MIN: REFRESH_MIN, REFRESH_MAX: REFRESH_MAX, REFRESH_DEFAULT: REFRESH_DEFAULT, FORMAT: FORMAT,
   ICON: ICON,
   plain: plain, lines: lines, when: when, clock: clock, parseTime: parseTime,

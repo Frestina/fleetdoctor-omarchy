@@ -53,7 +53,8 @@ These follow from Fleet doctor's spec and hold for every change here.
 - Durable state: the bar entry's two settings in `shell.json`, owned by the
   user. The widget keeps no files; removing it leaves nothing behind.
 - External commands: `fleetdoctor` (the setting, else
-  `~/.local/bin/fleetdoctor`), run under coreutils `timeout`, and Omarchy's
+  `~/.local/bin/fleetdoctor`), run under coreutils `timeout` with bash and
+  `head` around it, and Omarchy's
   `omarchy-launch-floating-terminal-with-presentation`, which runs
   `xdg-terminal-exec`. No credentials, no network endpoint of its own; on a
   viewer, `fleetdoctor` makes the ssh call.
@@ -74,7 +75,8 @@ These follow from Fleet doctor's spec and hold for every change here.
   schema 1, is an answer that does not read. `shapeProblem()` checks only
   what the widget relies on, since schema 1 may grow fields. A call stopped
   at `ASK_LIMIT` (120 seconds) is an error too: stopped by the widget, or
-  exit 124, `timeout`'s own stop.
+  exit 124, `timeout`'s own stop. Exit `TOO_LONG` (90) is an answer that
+  does not read: more than `OUT_MAX` bytes.
 - Rule 1: `clean` only when the exit code is 0 and the JSON agrees: no
   finding `open` or `failed`, no unknown, every machine `clean` with no
   error (one "not checked yet" is `unknown`), at least one machine, and
@@ -103,10 +105,11 @@ These follow from Fleet doctor's spec and hold for every change here.
   not `\p{Cf}`, so QML's engine needs no property escapes; a test checks
   the list against node's.
 - Commands: `askArgv()` is the widget's only process, `fleetdoctor --json`
-  as an argv list, under `timeout -k 5 120` (see Stopping an ask). `fixLine()`, `diffLine()`, `reportLine()` and
-  `editLine()` are shell lines for the terminal, each argument POSIX
-  single-quoted (`quote()`): ids hold `~`, spaces, quotes and far-side
-  names. `FIND` falls back to `~/.local/bin/fleetdoctor` for the default
+  as an argv list, under `timeout -k 5 120` (see Stopping an ask), with
+  what it prints bounded (see Bounded answers). `fixLine()`, `diffLine()`,
+  `reportLine()` and `editLine()` are shell lines for the terminal, each
+  argument POSIX single-quoted (`quote()`): ids hold `~`, spaces, quotes
+  and far-side names. `FIND` falls back to `~/.local/bin/fleetdoctor` for the default
   setting when the shell's PATH lacks it.
 - `warnColor()` reads the theme's `colors.toml` for the warning colour:
   `orange`, else `yellow`, else `color3`, or `""` for the accent.
@@ -150,10 +153,14 @@ holding a connection under the main machine's ssh limit.
 So the ask runs under coreutils `timeout`, which makes its own process
 group. At 120 seconds, or when the widget stops it, the whole group gets
 TERM, and KILL 5 seconds later if `fleetdoctor` is still running. The
-widget's own watchdog is the backstop, at 130 seconds. `tests/ask.test.mjs`
-runs `askArgv()` against a fake that starts a child and hangs
-(`tests/hang-fleetdoctor`), and checks that nothing is left after either
-stop, and that without `timeout` the child would be.
+bash wrapper between them (see Bounded answers), and the subshell that is
+`fleetdoctor`'s parent, catch TERM and wait, so `timeout` keeps watching
+until `fleetdoctor` has gone; a caught signal is reset on exec, so
+`fleetdoctor` and its ssh get a plain TERM. The widget's own watchdog is
+the backstop, at 130 seconds. `tests/ask.test.mjs` runs `askArgv()`
+against a fake that starts a child and hangs (`tests/hang-fleetdoctor`),
+and checks that nothing is left after either stop, or when both ignore
+TERM, and that without `timeout` they would be.
 
 What this does not reach: a process that leaves the group (`setsid`, as
 an ssh `ControlPersist` master does by design), and one that ignores TERM
@@ -161,7 +168,26 @@ after `fleetdoctor` itself has exited, since `timeout` then exits without
 waiting for it. A finished ask is not stopped: what `fleetdoctor` leaves
 running on purpose is Fleet doctor's. When the shell itself exits or
 reloads during an ask, Quickshell kills `timeout` with KILL, which reaches
-no further.
+no further. Each needs more than a process group (a systemd scope, which
+would also stop what Fleet doctor keeps on purpose), so they stay as they
+are.
+
+## Bounded answers
+
+Quickshell's `StdioCollector` keeps all a command prints. So the ask's
+bash wrapper passes `fleetdoctor`'s stdout and stderr each through `head`,
+apart (fd 3 carries stdout past the stderr pipe), and Quickshell never
+holds more than `OUT_MAX` (1 MiB) of stdout or `ERR_MAX` (64 KiB) of
+stderr. An answer is a few kilobytes. More stdout ends the ask at once:
+`head` stops reading, `fleetdoctor`'s next write fails, and the wrapper
+exits `TOO_LONG` (90, not one of Fleet doctor's 0, 1 and 2), shown as an
+answer that does not read. More stderr is cut and the rest drained, so a
+chatty `fleetdoctor` still answers. With `pipefail` the exit code is
+`fleetdoctor`'s. The bytes pass through unchanged, never decoded in
+pieces, so text split across reads arrives whole; `tests/ask.test.mjs`
+checks each of these. A `SplitParser` with no marker would bound the QML
+side too, but it decodes each read on its own and would break a character
+split between two reads, an id included.
 
 ## `FleetDoctor.qml` (bar widget)
 
@@ -262,6 +288,10 @@ shapes the popup:
   was left. `View.warnColor()` read the theme's orange in the shell's JS
   engine. A new plugin id is picked up by `rescanPlugins`; no shell restart
   was needed.
+- 2026-11-15, bounded answers: checked live the same way, with the bash
+  wrapper. A demo state that prints without end (`yes`) ended the ask 33 ms
+  after it started, exit 90, shown as an answer that does not read, with
+  nothing left running; `hang` was still stopped whole at 120 seconds.
 
 Nothing runs with elevated privileges, and nothing is installed outside the
 plugin folder. Node.js and shellcheck are development dependencies for the

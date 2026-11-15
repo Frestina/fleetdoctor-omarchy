@@ -6,9 +6,10 @@ under Rules there.
 
 Run `./tests/run` for the portable checks: the template's structure check,
 `FleetDoctorView.js` against every fixture (in UTC), the QML's static
-rules (plain text, one process, nothing before settings), the ask against
-a fake that hangs (`tests/ask.test.mjs`, Linux only: nothing it started is
-left running), and the shell scripts with `bash -n` and shellcheck.
+rules (plain text, one process, nothing before settings), the ask itself
+(`tests/ask.test.mjs`, Linux only: against a fake that hangs, nothing it
+started is left running; what it prints is bounded), and the shell
+scripts with `bash -n` and shellcheck.
 shellcheck missing is a failure. On an Omarchy machine also run
 `omarchy plugin validate "$PWD"`.
 

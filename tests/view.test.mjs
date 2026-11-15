@@ -363,7 +363,8 @@ test("the default command falls back to ~/.local/bin/fleetdoctor", () => {
   assert.equal(execFileSync(timeout, rest, { env }).toString(), "[--json]\n")
   assert.equal(execFileSync("bash", ["-c", View.shellLine("fleetdoctor", ["fix", "x y"])], { env }).toString(), "[fix]\n[x y]\n")
   // A path given is used as it is, never the fallback.
-  assert.equal(execFileSync("sh", View.processArgv(printer(home), ["--json"]).slice(1), { env }).toString(), "[--json]\n")
+  const [bash, ...given] = View.processArgv(printer(home), ["--json"])
+  assert.equal(execFileSync(bash, given, { env }).toString(), "[--json]\n")
 })
 
 test("the widget's own call is --json and nothing else, under timeout", () => {
