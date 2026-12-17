@@ -28,6 +28,9 @@
       "id": "file:tower:~/.config/fleetdrop/hosts",
       "check": "file",
       "machine": "tower",
+      "machines": [
+        "tower"
+      ],
       "subject": "~/.config/fleetdrop/hosts",
       "summary": "~/.config/fleetdrop/hosts differs here (36 bytes, sha256 d3ff709d83d1) from laptop, server (53 bytes, sha256 6eba24c103b6)",
       "state": "left",

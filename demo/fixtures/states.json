@@ -70,6 +70,12 @@
     "stdout": "mixed.json",
     "stderr": ""
   },
+  "older": {
+    "exit": 1,
+    "note": "As mixed, with machines removed from every finding: what a fleetdoctor from before its ticket 064, still schema 1, answers.",
+    "stdout": "older.json",
+    "stderr": ""
+  },
   "unknown": {
     "exit": 1,
     "note": "tower's fleetdrop hosts file cannot be read: unknown.",

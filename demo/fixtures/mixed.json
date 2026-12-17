@@ -28,6 +28,9 @@
       "id": "file:tower:~/.config/fleetdrop/hosts",
       "check": "file",
       "machine": "tower",
+      "machines": [
+        "tower"
+      ],
       "subject": "~/.config/fleetdrop/hosts",
       "summary": "~/.config/fleetdrop/hosts differs here (17 bytes, sha256 c3bd98b40f9a) from laptop, server (53 bytes, sha256 6eba24c103b6)",
       "state": "open",
@@ -45,6 +48,11 @@
       "id": "file:*:~/.config/starship.toml",
       "check": "file",
       "machine": "*",
+      "machines": [
+        "laptop",
+        "server",
+        "tower"
+      ],
       "subject": "~/.config/starship.toml",
       "summary": "~/.config/starship.toml differs with no majority (laptop: 22 bytes, sha256 eb4a5e7d8281; server: 16 bytes, sha256 c6dfec7286ac; tower: 23 bytes, sha256 1ceb98627dc2)",
       "state": "open",
@@ -57,6 +65,9 @@
       "id": "user.keyring:tower:keyring",
       "check": "user.keyring",
       "machine": "tower",
+      "machines": [
+        "tower"
+      ],
       "subject": "keyring",
       "summary": "the keyring is locked here",
       "state": "open",

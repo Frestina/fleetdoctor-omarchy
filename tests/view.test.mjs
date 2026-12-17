@@ -145,19 +145,115 @@ test("an unreachable machine says when it was last checked, and the error", () =
   assert.equal(View.when(null, NOW), "never")
 })
 
-test("a finding across machines goes apart, with no fix button when it has no fix", () => {
+const STARSHIP = "file:*:~/.config/starship.toml" // mixed's finding across every machine
+
+function ids(g) {
+  return g.findings.map(f => f.id)
+}
+
+test("a finding across machines shows under each machine it is on, naming the others", () => {
   const m = show("mixed")
+  assert.deepEqual(m.across, [])
+  for (const [name, others] of [["laptop", "server, tower"], ["server", "laptop, tower"], ["tower", "laptop, server"]]) {
+    const f = group(m, name).findings.find(x => x.id === STARSHIP)
+    assert.ok(f, name)
+    assert.equal(f.across, `across machines, also on ${others}`, name)
+    assert.match(f.summary, /no majority \(laptop: /)
+    assert.equal(f.since, "since 13:04")
+    assert.equal(f.canFix, false)
+    assert.deepEqual(f.fixes, [])
+  }
+  // In the JSON's order, with tower's own findings.
+  assert.deepEqual(ids(group(m, "tower")), ["file:tower:~/.config/fleetdrop/hosts", STARSHIP, "user.keyring:tower:keyring"])
+  // A finding on one machine is placed by machine, and has no across line.
+  const keyring = group(m, "tower").findings.find(f => f.id === "user.keyring:tower:keyring")
+  assert.equal(keyring.across, "")
+  assert.deepEqual(keyring.fixes, ["fix: run the fix of check keyring (user.keyring, needs key, waiting for you)"])
+  assert.equal(keyring.canFix, true)
+  // The popup shows the line, as plain text like every Text.
+  assert.match(qmlSource(), /text: finding\.modelData\.across\n/)
+})
+
+test("shown under three machines, it is still one finding in the counts", () => {
+  const m = show("mixed")
+  const rows = m.machines.reduce((n, g) => n + g.findings.length, 0) + m.across.length
+  assert.equal(rows, 5)
   assert.equal(m.count, 3)
   assert.equal(m.mark, "3")
   assert.equal(m.level, "warn")
-  assert.equal(m.across.length, 1)
-  assert.equal(m.across[0].id, "file:*:~/.config/starship.toml")
+  assert.equal(m.tooltip, "Fleet doctor: 3 findings")
+  // Left, it is one hidden finding too.
+  const d = JSON.parse(runOf("mixed").stdout)
+  d.findings.find(f => f.id === STARSHIP).state = "left"
+  const run = { started: true, exitCode: 1, stdout: JSON.stringify(d), stderr: "" }
+  assert.equal(View.model(run, NOW).hidden, 1)
+  assert.equal(View.model(run, NOW).count, 2)
+  assert.equal(View.model(run, NOW, true).machines.filter(g => ids(g).includes(STARSHIP)).length, 3)
+})
+
+test("an older fleetdoctor, with no machines on its findings: across machines goes apart", () => {
+  const m = show("older")
+  assert.equal(m.kind, "results")
+  assert.deepEqual(m.across.map(f => [f.id, f.across]), [[STARSHIP, ""]])
   assert.match(m.across[0].summary, /no majority \(laptop: /)
-  assert.equal(m.across[0].canFix, false)
-  assert.deepEqual(m.across[0].fixes, [])
-  const keyring = group(m, "tower").findings.find(f => f.id === "user.keyring:tower:keyring")
-  assert.deepEqual(keyring.fixes, ["fix: run the fix of check keyring (user.keyring, needs key, waiting for you)"])
-  assert.equal(keyring.canFix, true)
+  for (const g of m.machines) assert.ok(!ids(g).includes(STARSHIP), g.name)
+  assert.deepEqual(ids(group(m, "tower")), ["file:tower:~/.config/fleetdrop/hosts", "user.keyring:tower:keyring"])
+  assert.equal(m.count, 3)
+  assert.equal(m.tooltip, "Fleet doctor: 3 findings")
+})
+
+test("a finding across machines naming a machine not listed, or none, goes apart", () => {
+  for (const machines of [["laptop", "attic", "tower"], []]) {
+    const d = JSON.parse(runOf("mixed").stdout)
+    d.findings.find(f => f.id === STARSHIP).machines = machines
+    const m = View.model({ started: true, exitCode: 1, stdout: JSON.stringify(d), stderr: "" }, NOW)
+    assert.deepEqual(m.across.map(f => f.id), [STARSHIP], machines.join())
+    for (const g of m.machines) assert.ok(!ids(g).includes(STARSHIP), g.name)
+    assert.equal(group(m, "attic"), undefined, "no group made for it")
+    assert.equal(m.count, 3)
+  }
+})
+
+test("a finding across machines named twice shows once under each", () => {
+  const d = JSON.parse(runOf("mixed").stdout)
+  d.findings.find(f => f.id === STARSHIP).machines = ["tower", "laptop", "tower"]
+  const m = View.model({ started: true, exitCode: 1, stdout: JSON.stringify(d), stderr: "" }, NOW)
+  assert.equal(ids(group(m, "tower")).filter(id => id === STARSHIP).length, 1)
+  assert.equal(group(m, "tower").findings.find(f => f.id === STARSHIP).across, "across machines, also on laptop")
+  assert.ok(!ids(group(m, "server")).includes(STARSHIP))
+})
+
+test("machines that is not a list of names: the answer does not read", () => {
+  for (const [id, machines] of [[STARSHIP, "laptop"], [STARSHIP, [1]], [STARSHIP, null], [STARSHIP, { laptop: true }],
+                                ["user.keyring:tower:keyring", "tower"]]) {
+    const d = JSON.parse(runOf("mixed").stdout)
+    d.findings.find(f => f.id === id).machines = machines
+    const m = View.model({ started: true, exitCode: 1, stdout: JSON.stringify(d), stderr: "" }, NOW)
+    assert.equal(m.kind, "unread", JSON.stringify(machines))
+    assert.equal(m.level, "bad")
+    assert.equal(m.mark, "!")
+    assert.deepEqual(m.detail, ["a finding whose machines is not a list of names."])
+  }
+})
+
+test("a finding on one machine is placed by machine, whatever its machines says", () => {
+  const d = JSON.parse(runOf("drift").stdout)
+  d.findings[0].machines = ["laptop"]
+  const m = View.model({ started: true, exitCode: 1, stdout: JSON.stringify(d), stderr: "" }, NOW)
+  assert.equal(group(m, "tower").findings.length, 1)
+  assert.equal(group(m, "tower").findings[0].across, "")
+  assert.equal(group(m, "laptop").findings.length, 0)
+})
+
+test("the other machines' names are plain text", () => {
+  const d = JSON.parse(runOf("mixed").stdout)
+  const odd = "lap‮top\x1b[1m"
+  d.machines[0].name = odd
+  d.findings.find(f => f.id === STARSHIP).machines = [odd, "tower"]
+  const m = View.model({ started: true, exitCode: 1, stdout: JSON.stringify(d), stderr: "" }, NOW)
+  assert.equal(group(m, "tower").findings.find(f => f.id === STARSHIP).across,
+    "across machines, also on lap\\u{202e}top\\x1b[1m")
+  assert.ok(m.machines[0].findings.some(f => f.id === STARSHIP))
 })
 
 test("exit 1 with nothing listed is a contradiction, never quiet", () => {

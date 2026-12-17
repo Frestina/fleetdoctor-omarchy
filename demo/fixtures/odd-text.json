@@ -28,6 +28,9 @@
       "id": "file:tower:~/it's a $(dir) `x`",
       "check": "file",
       "machine": "tower",
+      "machines": [
+        "tower"
+      ],
       "subject": "~/.config/fleetdrop/hosts",
       "summary": "~/.config/fleetdrop/hosts is \u202eevil\u202c here \u001b[31mred\u001b[0m <b>bold</b> <img src=\"https://192.0.2.1/t\">",
       "state": "open",

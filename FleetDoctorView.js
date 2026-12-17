@@ -261,6 +261,12 @@ function isObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v)
 }
 
+// A finding's machines (from Fleet doctor's ticket 064): absent from an
+// older fleetdoctor, else a list of names.
+function isNames(v) {
+  return Array.isArray(v) && v.every(function(n) { return typeof n === "string" })
+}
+
 // Why the JSON does not read as schema 1, or "" when it does. Only what the
 // widget relies on is checked: the contract may grow fields within schema 1.
 function shapeProblem(d) {
@@ -280,6 +286,7 @@ function shapeProblem(d) {
     var f = d.findings[j]
     if (!isObject(f) || typeof f.id !== "string" || typeof f.machine !== "string" || typeof f.state !== "string")
       return "a finding without an id, machine or state"
+    if (f.machines !== undefined && !isNames(f.machines)) return "a finding whose machines is not a list of names"
   }
   for (var k = 0; k < d.unknowns.length; k++) {
     var u = d.unknowns[k]
@@ -362,7 +369,23 @@ function findingRow(f, nowMs) {
     // Fix and diff only for drift that has a fix, and an id that can travel.
     canFix: drift && hasFix && usableId(f.id),
     canDiff: drift && hasFix && usableId(f.id),
+    across: "", // under a machine, for a finding across machines: the others it is on
   }
+}
+
+// The machines a finding across machines is shown under: its `machines`,
+// each once, when every one is in the answer's machine list. null leaves it
+// under "across machines": an older fleetdoctor (no `machines`), an empty
+// list, or a name the answer does not list. The summary is never read.
+function placedOn(f, listed) {
+  if (!isNames(f.machines) || f.machines.length === 0) return null
+  var on = []
+  for (var i = 0; i < f.machines.length; i++) {
+    var name = f.machines[i]
+    if (!listed[name]) return null
+    if (on.indexOf(name) < 0) on.push(name)
+  }
+  return on
 }
 
 function machineRow(m, nowMs) {
@@ -398,10 +421,11 @@ function model(run, nowMs, showAll) {
   }
 
   var d = c.data
-  var byName = {}
+  var byName = Object.create(null), listed = Object.create(null)
   out.machines = d.machines.map(function(m) {
     var row = machineRow(m, nowMs)
     byName[m.name] = row
+    listed[m.name] = true
     return row
   })
   // A finding or unknown for a machine not in the list still shows, under
@@ -425,9 +449,24 @@ function model(run, nowMs, showAll) {
       out.hidden++
       if (!showAll) return
     }
-    var row = findingRow(f, nowMs)
-    if (f.machine === ACROSS) out.across.push(row)
-    else group(f.machine).findings.push(row)
+    if (f.machine !== ACROSS) {
+      group(f.machine).findings.push(findingRow(f, nowMs))
+      return
+    }
+    // Across machines: under each machine it names, saying the others, when
+    // the JSON names them all (see placedOn); else in a section of its own.
+    // Still one finding in the counts.
+    var on = placedOn(f, listed)
+    if (!on) {
+      out.across.push(findingRow(f, nowMs))
+      return
+    }
+    on.forEach(function(name) {
+      var row = findingRow(f, nowMs)
+      var others = on.filter(function(n) { return n !== name }).map(function(n) { return plain(n, 80) })
+      row.across = "across machines" + (others.length ? ", also on " + others.join(", ") : "")
+      byName[name].findings.push(row)
+    })
   })
 
   var unknowns = 0

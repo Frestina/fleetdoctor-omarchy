@@ -531,7 +531,8 @@ Panel {
               }
             }
 
-            // ---------- Findings across machines: the JSON names their machines only in the summary ----------
+            // ---------- Findings across machines the view could not place under each machine:
+            // from an older fleetdoctor, with no `machines`, or naming a machine the answer does not list ----------
             Text {
               visible: !!root.view && root.view.across.length > 0
               textFormat: Text.PlainText
@@ -584,7 +585,8 @@ Panel {
     }
   }
 
-  // One finding: its id and mark, the summary, its fixes, and Diff and Fix,
+  // One finding: its id and mark, which other machines it is on when it is
+  // across machines, the summary, its fixes, since when, and Diff and Fix,
   // which open a terminal running fleetdoctor. Nothing here changes anything.
   Component {
     id: findingBlock
@@ -647,6 +649,18 @@ Panel {
             fontFamily: root.bar.fontFamily
             onClicked: root.fix(finding.modelData)
           }
+        }
+
+        Text {
+          visible: finding.modelData.across !== ""
+          width: parent.width
+          textFormat: Text.PlainText
+          text: finding.modelData.across
+          wrapMode: Text.Wrap
+          color: root.dim(0.6)
+          font.family: root.bar.fontFamily
+          font.pixelSize: Style.font.caption
+          font.bold: true
         }
 
         Text {

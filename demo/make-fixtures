@@ -11,8 +11,9 @@ fake ssh, as the widget's call is.
 Times are moved so that every fixture's generated_at is NOW, which the
 tests and demo/fleetdoctor take as the fixtures' now. A few states have no
 fleet that makes them on demand (a fix that failed, one that ran, odd
-text from a checked machine, an answer that does not read): those are the
-real answer with one field changed, said so in their note.
+text from a checked machine, an answer that does not read, an older
+fleetdoctor's answer): those are the real answer with one field changed,
+said so in their note.
 
 demo/fixtures/states.json lists every state: its exit code, its stdout
 file (or none), its stderr, and a note. Run again after a Fleet doctor
@@ -200,6 +201,12 @@ def main():
         f.check()
         keep("mixed", f.view(), "Drift on tower, a finding across every machine, and a "
              "needs-key fix waiting for the user.")
+
+        def older(d):
+            for x in d["findings"]:
+                del x["machines"]
+        keep("older", f.view(), "As mixed, with machines removed from every finding: what a "
+             "fleetdoctor from before its ticket 064, still schema 1, answers.", older)
 
     with Fleet() as f:
         f.f.path("tower", HOSTS[2:]).chmod(0)

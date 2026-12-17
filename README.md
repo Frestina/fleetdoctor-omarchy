@@ -26,8 +26,13 @@ notification timer does that.
   unreachable or not checked yet, or Fleet doctor hasn't run lately; red
   when a fix failed, or with `!` when `fleetdoctor` could not be asked or
   its answer does not read.
-- **Left-click:** each machine and its state, its findings with what each
-  fix would do, its unknowns with why, and the findings across machines.
+- **Left-click:** each machine and its state, its unknowns with why, and
+  its findings with what each fix would do and since when they have been
+  seen. A finding across machines shows under each machine it is on,
+  naming the others. An older Fleet doctor, which does not name those
+  machines, has them under "across machines" instead. A finding in drift
+  stays listed until it is fixed or left, so drift you were notified about
+  once stays in view.
 - **Middle-click** (or <kbd>r</kbd> in the popup): ask again.
 - **Right-click:** `fleetdoctor` in a terminal.
 

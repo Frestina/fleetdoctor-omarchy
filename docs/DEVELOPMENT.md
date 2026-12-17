@@ -62,12 +62,24 @@ state gets a test (one test fails until every state has one).
 
 ## In the bar
 
-Until Fleet doctor's ticket 061 is over, the widget is in the bar only
-pointed at `demo/fleetdoctor`. What you wish you could see at a glance in
-those weeks goes in ARCHITECTURE.md, Until ticket 061 ends. Do not use `omarchy plugin enable` for it:
-that adds the entry with the default command, and the widget would ask the
-real `fleetdoctor`. Link the checkout, then let `demo/run` add the entry
-with the demo command, in one write:
+Fleet doctor's ticket 061 is over, so the widget may be on your own bar
+pointed at the real `fleetdoctor`, installed as the README says. The bar
+runs the linked checkout, so a change there is live once the shell loads
+it. The demo stays for two things; ARCHITECTURE.md, After ticket 061, says
+why:
+
+- Screenshots, and checking each state: `demo/run`, below.
+- A live check of an unreleased change to when or how the widget asks
+  (pacing, nothing before the settings, stopping an ask, bounded answers):
+  from a scratch copy under another plugin id whose every default and
+  fallback is the demo, before the change is in the linked checkout. A
+  change to what the popup shows may be checked on the real bar.
+
+For `demo/run`, link the checkout. With the widget not on the bar yet, let
+`demo/run` add the entry with the demo command, in one write, rather than
+`omarchy plugin enable`, which would add it with the default command and
+ask the real `fleetdoctor` first. With the widget on the bar already,
+`demo/run` points that entry at the demo:
 
 ```bash
 ln -s "$PWD" ~/.config/omarchy/plugins/io.github.frestina.fleetdoctor
@@ -95,7 +107,7 @@ Over IPC: `qs ipc call io.github.frestina.fleetdoctor open|close|toggle|refresh|
 ## By hand, before a release
 
 - Horizontal and vertical bars, and a theme switch (the orange follows it).
-- On the main machine and on a viewer (after 061).
+- On the main machine and on a viewer.
 - Two monitors: one ask between them, the same answer on both.
 - Fix and Diff open a terminal with the id intact; Config opens the editor.
 - Middle-click within 30 seconds of an ask: it asks when the floor passes.

@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "generated_at": "2026-11-15T13:04:00Z",
+  "stale": false,
+  "last_full_run": "2026-11-15T13:04:00Z",
+  "machines": [
+    {
+      "name": "laptop",
+      "state": "drift",
+      "last_checked": "2026-11-15T13:04:00Z",
+      "error": null
+    },
+    {
+      "name": "server",
+      "state": "drift",
+      "last_checked": "2026-11-15T13:04:00Z",
+      "error": null
+    },
+    {
+      "name": "tower",
+      "state": "drift",
+      "last_checked": "2026-11-15T13:04:00Z",
+      "error": null
+    }
+  ],
+  "findings": [
+    {
+      "id": "file:tower:~/.config/fleetdrop/hosts",
+      "check": "file",
+      "machine": "tower",
+      "subject": "~/.config/fleetdrop/hosts",
+      "summary": "~/.config/fleetdrop/hosts differs here (17 bytes, sha256 c3bd98b40f9a) from laptop, server (53 bytes, sha256 6eba24c103b6)",
+      "state": "open",
+      "first_seen": "2026-11-15T13:04:00Z",
+      "fingerprint": "sha256:1ab0dcf665c4d767c0386d40a5804802f973d7f5073d7817d6377adcee0f9a26",
+      "fix": {
+        "kind": "file.copy",
+        "class": "destructive",
+        "approved": false,
+        "description": "copy ~/.config/fleetdrop/hosts from server over the one here"
+      },
+      "alternatives": []
+    },
+    {
+      "id": "file:*:~/.config/starship.toml",
+      "check": "file",
+      "machine": "*",
+      "subject": "~/.config/starship.toml",
+      "summary": "~/.config/starship.toml differs with no majority (laptop: 22 bytes, sha256 eb4a5e7d8281; server: 16 bytes, sha256 c6dfec7286ac; tower: 23 bytes, sha256 1ceb98627dc2)",
+      "state": "open",
+      "first_seen": "2026-11-15T13:04:00Z",
+      "fingerprint": "sha256:9dfa9a41dd1cd44100ac4a446bb44033b9a375719904ee1408d22ce0b955cf42",
+      "fix": null,
+      "alternatives": []
+    },
+    {
+      "id": "user.keyring:tower:keyring",
+      "check": "user.keyring",
+      "machine": "tower",
+      "subject": "keyring",
+      "summary": "the keyring is locked here",
+      "state": "open",
+      "first_seen": "2026-11-15T13:04:00Z",
+      "fingerprint": "sha256:650af118f2277ecb5b37ff86f69f0bbc0f8faff967ceaaeb40075d7188993d13",
+      "fix": {
+        "kind": "user.keyring",
+        "class": "needs_key",
+        "approved": false,
+        "description": "run the fix of check keyring"
+      },
+      "alternatives": []
+    }
+  ],
+  "unknowns": []
+}

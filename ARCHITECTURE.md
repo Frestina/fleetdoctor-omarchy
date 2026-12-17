@@ -68,13 +68,16 @@ These follow from Fleet doctor's spec and hold for every change here.
   `{started, exitCode, stdout, stderr, timedOut}` and returns the bar's
   level (`quiet`, `warn`, `bad`), its mark, the tooltip, the popup's header,
   notices, one group per machine with its findings and unknowns, the
-  findings across machines, and how many left or fixed findings are hidden.
+  findings across machines it could not place under a machine, and how
+  many left or fixed findings are hidden.
 - `classify()` sorts the run by Fleet doctor's exit codes: not started or
   127 is not found; 2, or any code but 0 and 1, is the call failed, with
   stderr's first line; 0 or 1 with JSON that does not parse, or is not
   schema 1, is an answer that does not read. `shapeProblem()` checks only
-  what the widget relies on, since schema 1 may grow fields. A call stopped
-  at `ASK_LIMIT` (120 seconds) is an error too: stopped by the widget, or
+  what the widget relies on, since schema 1 may grow fields. A finding's
+  `machines` may be absent (a Fleet doctor from before its ticket 064);
+  when present it must be a list of strings, and `null` is not one. A call
+  stopped at `ASK_LIMIT` (120 seconds) is an error too: stopped by the widget, or
   exit 124, `timeout`'s own stop. Exit `TOO_LONG` (90) is an answer that
   does not read: more than `OUT_MAX` bytes.
 - Rule 1: `clean` only when the exit code is 0 and the JSON agrees: no
@@ -83,15 +86,27 @@ These follow from Fleet doctor's spec and hold for every change here.
   `stale` false. Exit 0 with drift in the JSON shows the drift; exit 1 with
   nothing listed is a notice of its own. Each of drift, unknown,
   unreachable, stale, the call failed, not found and an answer that does
-  not read is a state of its own, never quiet.
+  not read is a state of its own, never quiet. Each says what it knows:
+  drift its count, each unknown its reason, an unreachable machine when it
+  was last checked and its error, stale results "Fleet doctor hasn't run
+  since <time>" (or that it has made no full run yet), and a failed call
+  stderr's first line.
 - Levels: `bad` (the theme's urgent red) when a fix failed or fleetdoctor
   could not be asked or read; `warn` (its orange) for everything else that
   is not clean. The mark: the count of findings in drift, `?` when nothing
   is in drift but something is not known (unknown, unreachable, not
   checked, stale, a contradiction), `!` when fleetdoctor could not be asked.
-- Findings group under their machine. One with `machine` `*` goes under
-  "across machines", since the JSON names its machines only in `summary`.
-  A finding or unknown for a machine not in `machines` gets a group of its
+- Findings group under their machine, by `machine`; a finding on one
+  machine is placed by it whatever its `machines` says. One across machines
+  (`machine` `*`) shows under each machine in its `machines` (Fleet
+  doctor's ticket 064), each once, in the JSON's order of findings, with
+  the line "across machines, also on <the others>", when every name there
+  is in the answer's machine list. With `machines` absent (an older
+  fleetdoctor), empty, or naming a machine the answer does not list, it
+  stays under "across machines" with no such line: the summary is never
+  read to place it. Each row under a machine has Fix and Diff for the same
+  id. The counts, the mark and the tooltip count findings, not rows. A
+  finding or unknown for a machine not in `machines` gets a group of its
   own, so nothing the JSON says is dropped. An unknown whose reason is its
   machine's error (a busy machine) shows once, as `fleetdoctor` prints it.
 - `left` and `fixed` findings are not drift; they show only with `showAll`,
@@ -204,10 +219,12 @@ split between two reads, an id included.
   `fleetdoctor` (or `--all`) in a terminal.
 - The popup: the header (machines, last full run, when asked), the error or
   notices, one block per machine with its state, error, unknowns and
-  findings, then the findings across machines, in a `Flickable` capped to
-  the screen. While an ask runs the last answer stays, faded. Each finding
-  shows its id, its mark (fix failed, left, fixed), the summary, each fix
-  as `fleetdoctor` prints it, and Diff and Fix. The footer has Show left
+  findings, then the findings across machines the view could not place, in
+  a `Flickable` capped to the screen. While an ask runs the last answer
+  stays, faded. Each finding shows its id, its mark (fix failed, left,
+  fixed), for one across machines under a machine the others it is on, the
+  summary, each fix as `fleetdoctor` prints it, since when it has been
+  seen, and Diff and Fix. The footer has Show left
   and fixed (`a`) and Config.
 - Warnings use the theme's `orange`, else `yellow`, else `color3`, else the
   accent, read from `colors.toml` (by `warnColor()`) and again when the
@@ -223,7 +240,9 @@ split between two reads, an id included.
   with the fictional machines `laptop` (the viewer), `server` (the main
   machine) and `tower`, as a viewer calls it. A few states are a real
   answer with one field changed (a fix that failed, one that ran, odd text,
-  schema 2), as each note says. Times are moved to the fixtures' now,
+  schema 2, and `older`: `mixed` with `machines` removed from every
+  finding, as a fleetdoctor from before its ticket 064 answers), as each
+  note says. Times are moved to the fixtures' now,
   2026-11-15 13:05 UTC. Run it again when Fleet doctor's JSON grows.
 - `fleetdoctor`: a fake that answers `--json` from `states.json` for the
   state in `$XDG_RUNTIME_DIR/fleetdoctor-demo`, with its times moved to now;
@@ -236,16 +255,17 @@ split between two reads, an id included.
 
 ## For Fleet doctor
 
-What the widget would need from `fleetdoctor --json`, to bring to Fleet
-doctor's reviewer session as tickets within schema 1's rules (fields only
-grow). The widget does not work around them.
+What the widget needs from `fleetdoctor --json` goes to Fleet doctor's
+reviewer session as a ticket within schema 1's rules (fields only grow).
+The widget does not work around it. Nothing is open now. Done:
 
-- A finding across machines has `machine` `*` and no list of the machines
-  it concerns; only its `summary` names them. The popup shows such findings
-  under "across machines", not under each machine.
-- The spec says the widget asks "again when its popup opens". It also asks
-  at most every 30 seconds, so opening the popup over and over cannot spend
-  the ssh limit. The spec could say so.
+- A finding across machines named its machines only in its `summary`, so
+  the popup could show it only under "across machines". Fleet doctor's
+  ticket 064 added `machines` to every finding, and the popup now shows
+  such a finding under each machine it is on.
+- The 30-second floor between asks: Fleet doctor's spec, The bar widget,
+  now says it, so opening the popup over and over cannot spend the ssh
+  limit.
 
 ## Decisions on the brief's open questions
 
@@ -254,20 +274,40 @@ grow). The widget does not work around them.
   editor) open in a terminal. `leave` is not offered: it writes the config
   without a question, so it would need a confirm of its own; deferred.
 
-## Until ticket 061 ends
+## After ticket 061
 
-Fleet doctor's ticket 061 runs until about 2026-11-28: two weeks testing
-whether the notifications alone show drift first. Until the user says it
-is over, the widget may be in the user's own bar only pointed at `demo/fleetdoctor`,
-never at the real `fleetdoctor`: added with `demo/run`, never with
-`omarchy plugin enable`, which would add the entry with the default
-command. A live check otherwise uses a scratch copy under another plugin
-id whose every default and fallback is the demo (see Lessons).
+Fleet doctor's ticket 061, two weeks of the notifications alone on the
+real fleet, is over (2026-12-17). Until then the widget was in the user's
+own bar only pointed at `demo/fleetdoctor`. It may now go on the real bar,
+with `omarchy plugin enable` as the README says.
+
+The demo stays for two things (docs/DEVELOPMENT.md, In the bar):
+
+- Screenshots, and checking each state: only the demo gives every state
+  on demand, and only fictional machines.
+- A live check of an unreleased change to when or how the widget asks
+  (pacing, nothing before the settings, stopping an ask, bounded answers).
+  That uses a scratch copy under another plugin id whose every default and
+  fallback is the demo (see Lessons), before the change reaches the linked
+  checkout the bar runs. Such a change gone wrong asks the main machine
+  too often, or leaves an ssh to it running, and spends the limit the
+  notification timer shares, which would then report the main machine
+  unreachable. A change to what the popup shows may be checked on the
+  real bar.
 
 What the user wished they could see at a glance in those weeks, which
 shapes the popup:
 
-- (nothing noted yet)
+- Drift notified once and then left drops out of sight. One machine's
+  terminal configs, plain files where the stow links should be, were
+  reported every hour for weeks, and the user, notified once, did not act
+  on them or know whether they had been changed on purpose. The popup
+  keeps such drift in view: every open finding stays listed under its
+  machine for as long as Fleet doctor reports it, with a "since" line
+  saying when it was first seen, and the bar keeps its count until the
+  finding is fixed or left. A finding across machines shows under each
+  machine it is on. Diff shows what the fix would change, which is what
+  settles fixing, adopting or leaving it.
 
 ## Lessons
 
