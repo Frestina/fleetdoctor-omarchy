@@ -390,7 +390,7 @@ test("the warning colour is the theme's orange, else yellow, else color3", () =>
 })
 
 test("the QML leaves colors.toml to the view", () => {
-  assert.match(qmlSource(), /root\.warnColor = View\.warnColor\(raw\) \|\| Color\.accent/)
+  assert.match(qmlSource(), /root\.warnColor = View\.warnColor\(raw\) \|\| Commons\.Color\.accent/)
   assert.doesNotMatch(qmlSource(), /\.match\(/)
 })
 
@@ -514,6 +514,15 @@ test("every Text in the QML is plain text", () => {
   assert.ok(texts.length > 0)
   assert.equal(plain.length, texts.length, "every Text sets textFormat: Text.PlainText")
   assert.doesNotMatch(qml, /RichText|StyledText|AutoText/)
+})
+
+test("the shell's palette is Commons.Color, never the bare Color", () => {
+  // Qt 6.12's QtQuick has its own Color type, which shadows the bare Color
+  // of qs.Commons: qmllint, and the marketplace's static check, resolve
+  // Color.accent against QQuickColor.
+  assert.match(qml, /^import qs\.Commons as Commons$/m)
+  assert.doesNotMatch(qml, /(?<![\w.])Color(?![\w])/)
+  assert.match(qml, /Commons\.Color\.accent/)
 })
 
 test("the widget never runs news, marks nothing shown, and has one process", () => {

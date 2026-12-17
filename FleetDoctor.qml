@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "FleetDoctorView.js" as View
 
@@ -180,7 +181,7 @@ Panel {
   }
 
   function levelColor(level) {
-    if (level === "bad") return Color.urgent
+    if (level === "bad") return Commons.Color.urgent
     if (level === "warn") return root.warnColor
     if (level === "ok") return root.dim(0.7)
     return root.dim(0.5)
@@ -188,10 +189,10 @@ Panel {
 
   // Warnings in the theme's orange (or yellow), which the shell's palette
   // lacks; its accent can be any hue, red included. Read by the view.
-  property color warnColor: Color.accent
+  property color warnColor: Commons.Color.accent
 
   function loadWarnColor(raw) {
-    root.warnColor = View.warnColor(raw) || Color.accent
+    root.warnColor = View.warnColor(raw) || Commons.Color.accent
   }
 
   onOpenedChanged: if (opened && ready) ask()
@@ -257,7 +258,7 @@ Panel {
 
   FileView {
     id: themeColors
-    path: Color.currentThemePath + "/colors.toml"
+    path: Commons.Color.currentThemePath + "/colors.toml"
     printErrors: false
     onLoaded: root.loadWarnColor(text())
     onLoadFailed: root.loadWarnColor("")
@@ -266,7 +267,7 @@ Panel {
   // A theme switch reaches the shell's palette over IPC, without a file
   // change to watch; read the new theme when the palette changes.
   Connections {
-    target: Color
+    target: Commons.Color
     function onAccentChanged() { themeColors.reload() }
     function onUrgentChanged() { themeColors.reload() }
     function onBackgroundChanged() { themeColors.reload() }
@@ -288,7 +289,7 @@ Panel {
     }
     slotSize: Style.bar.iconSlot * (mark !== "" ? 1.1 + 0.5 * mark.length : 1)
     active: root.level !== "quiet" || !root.view
-    activeColor: root.level === "bad" ? Color.urgent : root.warnColor
+    activeColor: root.level === "bad" ? Commons.Color.urgent : root.warnColor
     // Dim only when fleetdoctor exited 0 and its JSON says every machine is
     // clean (rule 1). Before the first answer it is lit, never quiet.
     dimmed: !!root.view && root.view.clean

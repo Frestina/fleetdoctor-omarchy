@@ -230,6 +230,9 @@ split between two reads, an id included.
   accent, read from `colors.toml` (by `warnColor()`) and again when the
   palette changes.
 - All text is rendered with `Text.PlainText`; a test checks every `Text`.
+- The shell's palette is `Commons.Color` (`import qs.Commons as Commons`,
+  as the shell's own `Ui/Button.qml` does): Qt 6.12's QtQuick has its own
+  `Color` type, which shadows the bare `Color`. A test checks for none.
 
 ## `demo/`
 
