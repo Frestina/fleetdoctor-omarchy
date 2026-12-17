@@ -94,9 +94,9 @@ Run the portable checks from the repository root:
 
 ## Compatibility
 
-Intended target: Omarchy 4 / Hyprland. Rendered in the bar on Omarchy
-4.5.0-3 from a demo copy only; no release acceptance is claimed yet. Record
-actual tests in [acceptance evidence](docs/ACCEPTANCE.json).
+Intended target: Omarchy 4 / Hyprland. Accepted on Omarchy 4.6.1-1
+(Qt 6.12.1), on one laptop as a viewer, reading Fleet doctor 0.1.0; what
+was run and what was not is in the [acceptance evidence](docs/ACCEPTANCE.json).
 
 ## Credits
 

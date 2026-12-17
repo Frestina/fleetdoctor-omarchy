@@ -1,12 +1,30 @@
 {
-  "status": "not-run",
-  "input_commit": null,
-  "date": null,
-  "platform": null,
-  "omarchy_version": null,
-  "commands": [],
-  "results": [],
+  "status": "passed",
+  "input_commit": "cad05d213137db8a6623c86c7bcba596f6836495",
+  "date": "2026-12-17",
+  "platform": "Arch Linux, Omarchy 4.6.1-1 (Qt 6.12.1), Hyprland 0.57.2, Quickshell 0.3.2 (r7), Node.js 26.13.1. One laptop (one 2560x1600 monitor at scale 2), a viewer of the main machine, with the widget linked from the checkout and on the bar, reading Fleet doctor 0.1.0 through to the main machine.",
+  "omarchy_version": "4.6.1-1",
+  "commands": [
+    "./tests/run, on the laptop",
+    "omarchy plugin validate <checkout>",
+    "python3 <omarchy-plugin-test>/scripts/check_plain_text.py <checkout>",
+    "qmllint -I \"$OMARCHY_PATH/shell\" FleetDoctor.qml",
+    "omarchy restart shell (by the user), then omarchy plugin list --json and the shell's log",
+    "fleetdoctor --version on the laptop (fleetdoctor 0.1.0)",
+    "By hand on the laptop, on real data (by the user): the bar icon and the popup"
+  ],
+  "results": [
+    "Portable checks (58 tests) pass, none skipped, shellcheck present; the Omarchy validator exits 0 and the plain-text check passes.",
+    "qmllint gives no errors and no QQuickColor warning.",
+    "After the shell restart the plugin is listed and enabled, it asked fleetdoctor --json once, and the shell's log has no QML warning or error from the widget; its only line about the plugin is the scanner's note that the linked checkout is outside the config folder.",
+    "Before the restart, the widget at 04bf797 had asked every 10 minutes for over an hour on the real bar, as the shell's log shows, with no warning or error.",
+    "The user opened the popup on real data: three machines, each clean, the last run and the time of the ask in the header, and Show left and fixed with its count; it read right."
+  ],
   "limitations": [
-    "No live Omarchy desktop acceptance recorded."
+    "Only a clean fleet was seen on real data: drift, unknown, unreachable, stale and the across-machines line were checked against the fixtures only.",
+    "Only this laptop on Omarchy 4.6.1 was tried, as a viewer; the widget was not run on a main machine, on a vertical bar, or on several monitors.",
+    "Fix, Diff and Config were not opened in this run; with every machine clean there was nothing to fix.",
+    "No screenshot of its own yet: demo/run was not run.",
+    "Of install, update and removal by the README's steps, only the install was run (the link, rescanPlugins and omarchy plugin enable)."
   ]
 }
